@@ -18,6 +18,11 @@ import { useHoldingDetail } from "./hooks/useHoldingDetail";
 import { useLedgerData } from "./hooks/useLedgerData";
 import { useTheme } from "./theme/store";
 import type { InboxSubTab } from "./pages/InboxPage";
+import {
+  DEFAULT_SETTINGS_TAB,
+  parseSettingsSubTab,
+  type SettingsSubTab,
+} from "./lib/settingsTabs";
 import { bucketLabel } from "./lib/buckets";
 import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./lib/pan";
 import { signInCode, signInWithCode } from "./lib/signInLink";
@@ -189,8 +194,6 @@ const NAV_TABS: readonly NavTab[] = [
   "settings",
 ];
 
-type SettingsSubTab = "family" | "system" | "extensions" | "security" | "mcp";
-
 function settingsPathParts(hash: string): {
   tab: SettingsSubTab | null;
   account: number | null;
@@ -203,14 +206,7 @@ function settingsPathParts(hash: string): {
   const account = search.get("account") ?? hashQuery?.get("account");
   const instrument = search.get("instrument") ?? hashQuery?.get("instrument");
   return {
-    tab:
-      tabParam === "family" ||
-      tabParam === "system" ||
-      tabParam === "extensions" ||
-      tabParam === "security" ||
-      tabParam === "mcp"
-        ? tabParam
-        : null,
+    tab: parseSettingsSubTab(tabParam),
     account: account && /^\d+$/.test(account) ? Number(account) : null,
     instrument: instrument && /^\d+$/.test(instrument) ? Number(instrument) : null,
   };
@@ -832,6 +828,8 @@ const AppRoot: React.FC = () => {
           e.preventDefault();
           gChordRef.current = 0;
           leavePanel(() => {
+            setSettingsSubTabRequest(null);
+            setInboxJob(null);
             setTab(target);
             if (target !== "holdings") {
               setSelectedInstrumentId(null);
@@ -938,17 +936,7 @@ const AppRoot: React.FC = () => {
       setInboxJob(null);
     }
     if (target === "settings") {
-      if (
-        tabParam === "family" ||
-        tabParam === "system" ||
-        tabParam === "extensions" ||
-        tabParam === "security" ||
-        tabParam === "mcp"
-      ) {
-        setSettingsSubTabRequest(tabParam);
-      } else {
-        setSettingsSubTabRequest(null);
-      }
+      setSettingsSubTabRequest(parseSettingsSubTab(tabParam));
       const account = params.get("account");
       setSettingsAccountRequest(account && /^\d+$/.test(account) ? Number(account) : null);
       const fundInstrument = params.get("instrument");
@@ -1706,7 +1694,7 @@ const AppRoot: React.FC = () => {
               dataMode={dataMode}
               launchMode={auth.launch_mode ?? "web"}
               currentRpId={auth.rp_id ?? null}
-              initialSubTab={settingsSubTabRequest ?? undefined}
+              initialSubTab={settingsSubTabRequest ?? (inboxJob ? "system" : DEFAULT_SETTINGS_TAB)}
               onChangeSubTab={(next) => {
                 setSettingsSubTabRequest(next);
                 if (next !== "system") setInboxJob(null);

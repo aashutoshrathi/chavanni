@@ -10,7 +10,6 @@ import { SavedColumnMappingsCard } from "./SavedColumnMappingsCard";
 import { FullBackupCard } from "./FullBackupCard";
 import { SecondBackupCard } from "./SecondBackupCard";
 import { StatementFilesCard } from "./StatementFilesCard";
-import { SettingsThemeCard } from "./SettingsThemeCard";
 import { CRON_PRESETS } from "../../lib/cron";
 import { formatDayMonth, formatIst, formatIstDate } from "../../lib/istDate";
 import { instrumentKindLabel } from "../../lib/labels";
@@ -45,7 +44,6 @@ export const SettingsSystemTab: React.FC<{
   onRestoreIgnoredInstrument: (instrumentId: number) => Promise<void>;
   onRunBackup: () => Promise<void>;
   onRefresh?: () => Promise<void>;
-  onResetNotes: () => Promise<void>;
   onRestored?: (res: RestoreResponse) => Promise<void> | void;
   setErrMsg: React.Dispatch<React.SetStateAction<string | null>>;
   setStatusMsg: React.Dispatch<React.SetStateAction<string | null>>;
@@ -65,7 +63,6 @@ export const SettingsSystemTab: React.FC<{
   onRestoreIgnoredInstrument,
   onRunBackup,
   onRefresh = async () => {},
-  onResetNotes,
   onRestored,
   setErrMsg,
   setStatusMsg,
@@ -77,8 +74,6 @@ export const SettingsSystemTab: React.FC<{
     (summary?.preferences?.sched_sync_corporate_actions_enabled ?? "true") === "true";
   return (
         <div className="space-y-4">
-          <SettingsThemeCard />
-
           <Card className="p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -451,20 +446,6 @@ export const SettingsSystemTab: React.FC<{
                 ))}
                 <div className="col-span-2 flex flex-wrap items-center gap-2">
                   <Button type="submit">Save thresholds</Button>
-                  <Button
-                    icon={<RotateCcw />}
-                    onClick={async () => {
-                      setErrMsg(null);
-                      try {
-                        await onResetNotes();
-                        setStatusMsg("Dismissed/snoozed margin notes restored.");
-                      } catch (err) {
-                        setErrMsg(err instanceof Error ? err.message : "Failed to restore notes");
-                      }
-                    }}
-                  >
-                    Restore margin notes ({summary?.dismissed_notes_count || 0})
-                  </Button>
                 </div>
               </form>
             </Card>
