@@ -93,7 +93,7 @@ def _no_sign_in_file_in_the_real_home(
     from chavanni.web import auth
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(auth, "SNAP_APPS_DIR", tmp_path_factory.mktemp("no-snaps"))
+        mp.setattr(auth, "SNAP_APPS_DIR", tmp_path_factory.mktemp("auth") / "no-snaps")
         yield
 
 
