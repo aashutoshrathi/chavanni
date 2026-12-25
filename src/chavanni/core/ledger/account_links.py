@@ -35,7 +35,6 @@ LINK_UNVERIFIED_HOLDING_REASON = (
     "This holding's cost may depend on shares from another demat. "
     "Choose the demat of {broker} in Settings."
 )
-OUTSIDE_DEMAT_LABEL = "A demat that isn't in Chavanni"
 
 
 def account_role(acc: Account) -> str:
@@ -747,33 +746,6 @@ class AccountLinks:
 
         return bool(possible(first) & possible(second))
 
-    def broker_for_unverified_sale(self, account_id: int) -> int | None:
-        """The unlinked broker whose demat choice can affect a sale in `account_id`."""
-        acc = self.ledger.accounts.get(account_id)
-        if acc is None or not acc.owner_pan:
-            return None
-        if account_role(acc) == "broker":
-            info = self.info(account_id)
-            if info.unknown:
-                return account_id
-        # A sale in a demat (or a linked broker) may be using an unlinked broker of the same person
-        # that could settle into this account.
-        for other in sorted(self.ledger.accounts.values(), key=_account_key):
-            if (
-                other.id != account_id
-                and _live(other)
-                and account_role(other) == "broker"
-                and other.owner_pan == acc.owner_pan
-                and self.info(other.id).unknown
-                and acc.id in self.info(other.id).possible_demats
-            ):
-                return other.id
-        if account_role(acc) == "broker":
-            info = self.info(account_id)
-            if info.demat_id is None and info.possible_demats:
-                return account_id
-        return None
-
     def reason_for(self, broker_id: int) -> str:
         cached = self._reasons.get(broker_id)
         if cached is not None:
@@ -1000,10 +972,6 @@ class LinkReplayPlan:
     """The possible demat choices to replay for unknown broker links, per holding group."""
 
     groups: tuple[ShareLinkGroup, ...]
-
-    @property
-    def needs_plan(self) -> bool:
-        return bool(self.groups)
 
 
 _DISPOSAL_TYPES = frozenset(

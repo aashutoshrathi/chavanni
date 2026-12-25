@@ -318,10 +318,6 @@ def _chosen_manual_account(
     return row
 
 
-def _institution_key(value: object) -> str:
-    return account_name_key(value)
-
-
 def _own_manual_account_by_name(
     conn: sqlite3.Connection,
     name: str,
@@ -345,7 +341,7 @@ def _own_manual_account_by_name(
     typed = " ".join(str(name or "").split())
     typed_depository = is_depository_number(typed)
     typed_folio = is_folio_number(typed)
-    wanted_institution = _institution_key(institution)
+    wanted_institution = account_name_key(institution)
     is_mf = inst_kind.strip().lower() == "mutual_fund"
     prefixes = _fund_prefixes(isins)
     found: list[tuple[object, bool]] = []
@@ -378,7 +374,7 @@ def _own_manual_account_by_name(
                 not typed_depository
                 and not typed_folio
                 and wanted_institution
-                and _institution_key(row["institution"]) != wanted_institution
+                and account_name_key(row["institution"]) != wanted_institution
             ):
                 continue
             found.append((row, same == "exact"))
@@ -629,35 +625,9 @@ def merge_folio_account(
     )
 
 
-def split_folio(ext_id: str) -> tuple[str, str]:
-    norm = normalize_folio(ext_id).upper()
-    if "/" in norm:
-        base_raw, suffix_raw = norm.split("/", 1)
-    else:
-        base_raw, suffix_raw = norm, ""
-    base = base_raw.strip().lstrip("0") or base_raw.strip()
-    suf = suffix_raw.strip().lstrip("0")
-    return base, suf
-
-
 def amc_first_token(inst: str) -> str:
     tokens = [t for t in inst.strip().lower().split() if t]
     return tokens[0] if tokens else ""
-
-
-def preferred_folio_external(old: str, new: str) -> str:
-    """A deterministic label when a no-suffix and a full folio (or their zero-padded forms) merge."""
-    op = folio_parts(old)
-    np = folio_parts(new)
-    if op is None or np is None:
-        return old
-    if op[1] and not np[1]:
-        return old
-    if np[1] and not op[1]:
-        return new
-    if op[1] == "" and np[1] == "" and op[0] == np[0]:
-        return np[0]
-    return old
 
 
 # "Mutual Fund (111Q)": a second person's folio whose number another person already has at a fund
@@ -1548,8 +1518,6 @@ def match_accounts(
                 target_inst, target_ext = row["institution"], row["external_id"]
                 effective_pan = existing_pan or confirmed or acc.detected_pan
                 needs_conf = existing_pan is None
-                if acc.external_id == "ZERODHA-PRIMARY" and acc.detected_pan is None and existing_pan is None:
-                    needs_conf = True
                 account_pans[key] = effective_pan
                 effective_pan_by_key[key] = effective_pan
                 unconfirmed.append(

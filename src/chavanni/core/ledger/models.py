@@ -233,13 +233,6 @@ class Account:
     status: str
     superseded_by: int | None
 
-    @property
-    def display_label(self) -> str:
-        """Label safe for screens, previews, logs and MCP (masks an NPS PRAN)."""
-        from chavanni.core.account_labels import account_label
-
-        return account_label(self.institution, self.external_id, self.kind)
-
 
 def effective_instrument_kind(
     *,
@@ -456,7 +449,6 @@ class ShareActionEffect:
     units_before: Decimal
     units_after: Decimal
     cost_before: Decimal
-    cost_after: Decimal
     new_cost_total: Decimal = ZERO
     dropped_units: Decimal = ZERO
     fraction_note: str | None = None
@@ -549,7 +541,6 @@ class OpenLot:
     remaining_cost: Decimal
     remaining_fees: Decimal
     is_sgb_primary: bool = False
-    is_epf_taxable: bool = False
     # See core/ledger/quality.py: False when the statement gave no real cost / purchase date.
     cost_known: bool = True
     acquired_known: bool = True
@@ -709,7 +700,6 @@ class MatchedMove:
     out_instrument_id: int
     in_instrument_id: int
     out_units: Decimal
-    in_units: Decimal
     cost_known: bool
     acquired_known: bool = False
     covered_units: Decimal = ZERO
@@ -929,7 +919,6 @@ class UnmatchedSale:
     instrument_name: str
     instrument_isin: str | None
     instrument_kind: str
-    instrument_bucket: str
     account_id: int
     account_label: str
     sell_date: date
@@ -954,7 +943,6 @@ class ReplayResult:
     share_action_effects: list[ShareActionEffect] = field(default_factory=list)
     # Statement credits of the new company explained by a merger/demerger action (#26).
     matched_statement_share_credits: dict[int, int] = field(default_factory=dict)
-    statement_share_credit_linked_units: dict[int, Decimal] = field(default_factory=dict)
     statement_share_credit_remaining_units: dict[int, Decimal] = field(default_factory=dict)
     statement_share_credit_totals_by_action: dict[tuple[int, int], Decimal] = field(
         default_factory=dict

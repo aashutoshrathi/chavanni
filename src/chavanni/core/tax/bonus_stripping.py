@@ -71,7 +71,6 @@ from chavanni.core.tax.rules import (
 )
 
 BONUS_STRIPPING_RULE_REF = "docs/tax-rules.md#bonus-stripping"
-BONUS_STRIPPING_RULE_STATUS = "not_verified"
 
 # Up to FY 2021-22 only units (mutual fund and UTI units) were covered; from FY 2022-23 shares
 # and other securities too. See docs/tax-rules.md#bonus-stripping.
@@ -603,41 +602,6 @@ def updated_bonus_cost_adjustment_note(note: str, adjustment: Decimal) -> str:
     if _ADJUSTMENT_NOTE_RE.search(note):
         return _ADJUSTMENT_NOTE_RE.sub(lambda _m: new_note, note, count=1)
     return _join_notes(note, new_note) or new_note
-
-
-MIN_RATIO_PART = Decimal("0.01")
-MAX_RATIO_PART = Decimal("1000")
-MAX_RATIO_DECIMALS = 4
-
-
-def clean_bonus_ratio(credited: Decimal, held: Decimal) -> tuple[str, str]:
-    """The bonus ratio as (new units, units held), or empty strings when it is not clean.
-
-    A clean ratio is an exact reduced fraction whose parts fit the bonus form (0.01 to 1000), or
-    an exact terminating decimal with at most four places, sent as `ratio/1` (issue #125).
-    """
-    if credited <= ZERO or held <= ZERO:
-        return "", ""
-    ratio = Fraction(credited) / Fraction(held)
-    n, d = ratio.numerator, ratio.denominator
-    if n >= 1 and d >= 1 and Decimal(n) <= MAX_RATIO_PART and Decimal(d) <= MAX_RATIO_PART:
-        return _plain(Decimal(n)), _plain(Decimal(d))
-    rest = d
-    twos = fives = 0
-    while rest % 2 == 0:
-        rest //= 2
-        twos += 1
-    while rest % 5 == 0:
-        rest //= 5
-        fives += 1
-    if rest == 1:
-        places = max(twos, fives)
-        if places <= MAX_RATIO_DECIMALS:
-            scaled = n * (10 ** places) // d
-            value = Decimal(scaled).scaleb(-places)
-            if MIN_RATIO_PART <= value <= MAX_RATIO_PART:
-                return _plain(value), "1"
-    return "", ""
 
 
 @dataclass(frozen=True, slots=True)

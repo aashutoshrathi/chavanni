@@ -286,7 +286,6 @@ def entered_units_mismatch_note(
     )
 TRANSFER_NOTE = "Units transferred in: the statement does not say what they cost or when they were bought."
 MERGER_NOTE = "Fund merger units: the outgoing scheme could not be linked, so the cost and purchase date are unknown."
-USER_NOTE = "Cost or purchase date entered by you."
 UNMATCHED_SALE_NOTE = (
     "No earlier purchase on record — an earlier statement may be missing."
 )
@@ -329,7 +328,6 @@ def left_out_note(reasons: Collection[str]) -> str | None:
     return f"Left out of returns: {'; '.join(labels)}." if labels else None
 
 
-_BONUS_RE = re.compile(r"\bbonus\b", re.IGNORECASE)
 _OPENING_MARKERS = ("demat_opening_balance", "opening_balance_only", "summary_cas")
 
 
@@ -550,7 +548,6 @@ INCOMPLETE = "incomplete"
 
 # The four states in the order used in the API documentation. "Worst" for a total is the highest
 # severity: exact < estimated < incomplete < unknown.
-STATES = (EXACT, ESTIMATED, UNKNOWN, INCOMPLETE)
 STATE_LABELS = {
     EXACT: "Exact",
     ESTIMATED: "Estimated",
@@ -1327,7 +1324,6 @@ def _figure_note(
     *,
     empty: bool,
     empty_note: str | None,
-    figure_known: bool,
     groups: Sequence[QualityGroup] = (),
 ) -> str:
     if empty:
@@ -1401,7 +1397,7 @@ def build_quality(
                 break
     if note is None:
         note = _figure_note(
-            figure, state, merged, empty=empty, empty_note=None, figure_known=figure_known
+            figure, state, merged, empty=empty, empty_note=None
         )
     return Quality(
         state=state,
@@ -1556,7 +1552,6 @@ def figure_quality(
         merged,
         empty=False,
         empty_note=empty_note,
-        figure_known=figure_known,
         groups=groups,
     )
     if not figure_known and not merged and empty_note:
@@ -2400,17 +2395,6 @@ def _event_reason_breakdown_for_instrument(
         )
     return breakdowns.get(instrument_id, {})
 
-def _reconcile_mismatches_for(reconcile_rows, instrument_id: int, pan: str | None = None) -> list:
-    rows = [
-        r
-        for r in reconcile_rows or ()
-        if getattr(r, "instrument_id", None) == instrument_id
-        and getattr(r, "status", None) == "mismatch"
-    ]
-    if pan:
-        rows = [r for r in rows if getattr(r, "owner_pan", None) in (pan, None)]
-    return rows
-
 
 def reconcile_row_quality(
     row, *, ledger, pan_id: str | None = None
@@ -3109,7 +3093,6 @@ def gains_report_quality(
         merged,
         empty=False,
         empty_note=None,
-        figure_known=figure_known,
         groups=groups,
     )
     return Quality(
@@ -3120,57 +3103,6 @@ def gains_report_quality(
         link_path=link_path,
         link_label=link_label,
         groups=groups,
-    )
-
-
-def harvest_candidate_quality(
-    ledger,
-    cand,
-    *,
-    pan_id: str | None = None,
-    staleness_days: Mapping[str, int] | None = None,
-    classification_guessed: bool = False,
-) -> Quality:
-    reasons: list[QualityReason] = []
-    value = getattr(cand, "market_value", None)
-    guessed = classification_guessed or _is_guessed(cand)
-    rule_note, bonus_note = _split_notes(cand)
-    price_date = getattr(cand, "price_date", None)
-    if price_date is not None and price_is_stale(
-        getattr(cand, "kind", None), price_date, ledger.as_of, staleness_days=staleness_days
-    ):
-        reasons.append(make_reason(PRICE_STALE, value=value))
-    if guessed:
-        reasons.append(make_reason(CLASSIFICATION_GUESSED, value=value, detail=rule_note))
-    elif rule_note:
-        reasons.append(
-            make_reason(HOLDING_PERIOD_UNVERIFIED, value=value, detail=rule_note)
-        )
-    if bonus_note:
-        _add_bonus_stripping(reasons, {bonus_note}, value=value)
-    if fmv_2018_missing(
-        ledger,
-        cand.instrument_id,
-        getattr(cand, "acq_date", None),
-        getattr(cand, "split_date", None),
-        fmv_2018_per_unit=getattr(cand, "fmv_2018_per_unit", None),
-        fmv_2018_carried=getattr(cand, "fmv_2018_carried", False),
-        fmv_2018_source_instrument_id=getattr(
-            cand, "fmv_2018_source_instrument_id", None
-        ),
-    ):
-        reasons.append(
-            make_reason(
-                FMV_2018_MISSING,
-                value=value,
-                link_path=fmv_2018_fix_link(
-                    getattr(cand, "fmv_2018_source_instrument_id", None) or cand.instrument_id
-                ),
-            )
-        )
-    return build_quality(
-        reasons,
-        pan_id=pan_id,
     )
 
 
@@ -3332,7 +3264,6 @@ def returns_quality(
         filtered,
         empty=False,
         empty_note=None,
-        figure_known=figure_known,
     )
     if figure_known and filtered and all(
         r.code

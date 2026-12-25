@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import logging
 import re
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
@@ -201,9 +200,6 @@ from chavanni.web.schemas import (
     UnmatchedSaleDto,
     _check_sqlite_id,
 )
-
-log = logging.getLogger(__name__)
-
 
 router = APIRouter()
 actions_router = APIRouter()

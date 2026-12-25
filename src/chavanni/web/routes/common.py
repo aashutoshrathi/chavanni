@@ -167,18 +167,12 @@ def get_real_config(request: Request) -> Config:
     return request.app.state.config
 
 
-ConfigDep = Annotated[Config, Depends(get_config)]
-
-
 def get_ledger_cache(request: Request) -> LedgerCache:
     ctx = getattr(request.state, "data_context", None)
     if ctx is not None:
         return ctx.ledger_cache
     controller: DataModeController = request.app.state.data_mode
     return controller.current_cache()
-
-
-LedgerCacheDep = Annotated[LedgerCache, Depends(get_ledger_cache)]
 
 
 def schedule_price_refresh_if_needed(cfg: Config, conn: sqlite3.Connection) -> None:

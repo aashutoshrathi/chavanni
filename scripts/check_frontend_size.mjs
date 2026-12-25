@@ -78,7 +78,6 @@ while (queue.length > 0) {
 }
 
 if (counted.size === 0) fail("index.html does not reference any JavaScript entry");
-if (initialFiles.size === 0) fail("index.html has no script or modulepreload links");
 
 let total = 0;
 const details = [];

@@ -171,16 +171,6 @@ class TaxPackMissing:
     status: str
     detail: str | None = None
 
-    def as_text(self) -> str:
-        bits = [self.instrument_name]
-        if self.sell_date is not None:
-            bits.append(f"sale on {self.sell_date.isoformat()}" if self.kind == "sale" else f"interest on {self.sell_date.isoformat()}")
-        if self.units is not None:
-            bits.append(f"{self.units:.4f} units")
-        if self.amount is not None:
-            bits.append(f"₹{self.amount:.2f}")
-        return " — ".join(bits) + f": {self.what_to_enter}"
-
 
 @dataclass(frozen=True, slots=True)
 class TaxPackResult:
@@ -447,7 +437,7 @@ def _masked_label(label: str) -> str:
     return masked
 
 
-def _safe_label(label: str, pan: str) -> str:
+def _safe_label(label: str) -> str:
     """A plain-ASCII file-name part for the person's label; never the full PAN."""
     masked = _masked_label(label)
     text = masked.encode("ascii", "ignore").decode("ascii") if masked.isascii() else unicodedata.normalize(
@@ -464,7 +454,7 @@ def _safe_label(label: str, pan: str) -> str:
 def tax_pack_filename(fy: str, label: str, pan: str) -> str:
     """chavanni-tax-pack-<FY>-<safe label>-<last 4>.zip; never contains the full PAN."""
     last4 = re.sub(r"[^A-Za-z0-9]", "", pan.upper())[-4:] or "PAN"
-    safe = _safe_label(label, pan)
+    safe = _safe_label(label)
     parts = ["chavanni-tax-pack", fy]
     if safe:
         parts.append(safe)
@@ -1500,7 +1490,7 @@ def _build_accounts_csv(ledger: Ledger, pan: str, fy: str, complete: bool, missi
     )
 
 
-def _build_rules_csv(ledger: Ledger, gains: GainsReport, income: IncomeReport, complete: bool, missing_count: int) -> str:
+def _build_rules_csv(gains: GainsReport, income: IncomeReport, complete: bool, missing_count: int) -> str:
     header = [
         "Rule ID",
         "Section 1961",
@@ -1549,7 +1539,6 @@ def _build_rules_csv(ledger: Ledger, gains: GainsReport, income: IncomeReport, c
 
 
 def _build_tax_totals_csv(
-    ledger: Ledger,
     gains: GainsReport,
     income: IncomeReport,
     display: dict[str, Decimal | None],
@@ -2504,9 +2493,9 @@ def build_tax_pack(
     files[ACCOUNTS_AND_STATEMENTS_CSV] = _build_accounts_csv(
         ledger, pan, fy, complete, missing_count
     )
-    files[RULES_CSV] = _build_rules_csv(ledger, gains, income, complete, missing_count)
+    files[RULES_CSV] = _build_rules_csv(gains, income, complete, missing_count)
     files[TAX_TOTALS_CSV] = _build_tax_totals_csv(
-        ledger, gains, income, display, complete, missing_count
+        gains, income, display, complete, missing_count
     )
 
     buf = io.BytesIO()

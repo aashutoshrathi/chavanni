@@ -36,15 +36,12 @@ from chavanni.core.db.connect import write_tx
 from chavanni.core.secrets import mask_pran
 
 NPS_KIND = "nps"
-NPS_ACCOUNT_KIND = "nps"
 NPS_TAX_NOTE = "NPS tax isn't supported yet"
-NPS_TIERS = ("I", "II")
 NPS_ASSET_CLASSES = ("E", "C", "G", "A")
 NPS_TIER_INSTITUTIONS = {"I": "NPS Tier I", "II": "NPS Tier II"}
 
 SCHEME_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9._-]{1,31}$", re.ASCII)
 PRAN_RE = re.compile(r"^[A-Z0-9]{12}$", re.ASCII)
-_PAISE = Decimal("0.01")
 MAX_NPS_NAME_LENGTH = 200
 MAX_NPS_MANAGER_LENGTH = 120
 
@@ -218,19 +215,6 @@ def nps_details_for_instrument(inst: Any) -> NpsDetails | None:
     )
 
 
-def nps_account_tier(account: Any) -> str | None:
-    kind = getattr(account, "kind", None)
-    institution = getattr(account, "institution", "") or ""
-    if kind != NPS_ACCOUNT_KIND:
-        return None
-    low = " ".join(str(institution).strip().lower().split())
-    if low in ("nps tier i", "nps tier 1", "tier i", "tier 1"):
-        return "I"
-    if low in ("nps tier ii", "nps tier 2", "tier ii", "tier 2"):
-        return "II"
-    return None
-
-
 def nps_account_institution(tier: str) -> str:
     return NPS_TIER_INSTITUTIONS[normalize_nps_tier(tier)]
 
@@ -247,13 +231,6 @@ def _optional_text(value: object) -> str | None:
         return None
     text = str(value).strip()
     return text or None
-
-
-def _parse_decimal(label: str, value: object) -> Decimal:
-    from chavanni.core.ledger.mutations import parse_event_decimal
-
-    number = parse_event_decimal(label, str(value).strip())
-    return number
 
 
 def _plain_decimal(value: Decimal) -> str:
@@ -456,17 +433,6 @@ def find_or_create_nps_account(
     )
     assert row is not None
     return int(row["id"])
-
-def _normalize_amount(value: object, label: str, *, default: Decimal | None = None) -> Decimal:
-    text = _optional_text(value)
-    if text is None:
-        if default is None:
-            raise NpsValidationError(f"{label} is required.")
-        return default
-    number = _parse_decimal(label, text)
-    if number < Decimal("0"):
-        raise NpsValidationError(f"{label} can't be negative.")
-    return number
 
 
 def record_nps_contribution(

@@ -75,16 +75,6 @@ SECRET_SLACK_URL = "alert_webhook.slack_url"
 SECRET_CUSTOM_URL = "alert_webhook.custom_url"
 SECRET_CUSTOM_AUTH_HEADER = "alert_webhook.custom_auth_header"
 
-ALL_WEBHOOK_SECRET_KEYS: tuple[str, ...] = (
-    SECRET_TELEGRAM_BOT_TOKEN,
-    SECRET_NTFY_TOPIC,
-    SECRET_NTFY_TOKEN,
-    SECRET_DISCORD_URL,
-    SECRET_SLACK_URL,
-    SECRET_CUSTOM_URL,
-    SECRET_CUSTOM_AUTH_HEADER,
-)
-
 _SOURCE_RE = re.compile(r"^(builtin:[a-z0-9_]+|plugin:[a-z0-9._-]+)$")
 _TELEGRAM_TOKEN_RE = re.compile(r"^\d+:[A-Za-z0-9_-]{20,}$")
 _TELEGRAM_CHAT_ID_RE = re.compile(r"^(-?\d+|@[A-Za-z0-9_]{5,})$")
