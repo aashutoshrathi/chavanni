@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -713,6 +713,17 @@ class MatchedMove:
     cost_known: bool
     acquired_known: bool = False
     covered_units: Decimal = ZERO
+
+
+def moves_by_credit(moves: Iterable[MatchedMove]) -> dict[int, list[MatchedMove]]:
+    """Group NPS sources, retaining the last reported match for other credits."""
+    incoming: dict[int, list[MatchedMove]] = {}
+    for move in moves:
+        if move.kind == "nps_scheme_change":
+            incoming.setdefault(move.in_event_id, []).append(move)
+        else:
+            incoming[move.in_event_id] = [move]
+    return incoming
 
 
 @dataclass(frozen=True, slots=True)

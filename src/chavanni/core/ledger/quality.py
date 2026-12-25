@@ -22,11 +22,15 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from chavanni.core.config import DEFAULT_STALENESS_DAYS
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.fmv_2018 import unverified_rule_note
 from chavanni.core.number_format import format_inr, format_units
+
+if TYPE_CHECKING:
+    from chavanni.core.ledger.models import MatchedMove
 
 COST_UNKNOWN = "cost_unknown"
 PURCHASE_DATE_UNKNOWN = "purchase_date_unknown"
@@ -1846,8 +1850,8 @@ def fmv_2018_split_label(ledger, instrument_id: int) -> str | None:
     return f"{word} on {first.ex_date.day} {first.ex_date:%b %Y}"
 
 
-def _matched_move_map(ledger, replay=None) -> dict[int, tuple[object, str]]:
-    """Map event id -> (matched move, "out" | "in"), cached in the ledger memo."""
+def _matched_move_map(ledger, replay=None) -> dict[int, list[MatchedMove]]:
+    """Index each debit and all the sources of each credit, cached in the ledger memo."""
     key = ("quality_matched_moves", ledger.as_of)
     state = ledger.memo.get(key)
     if replay is not None:
@@ -1864,10 +1868,11 @@ def _matched_move_map(ledger, replay=None) -> dict[int, tuple[object, str]]:
             from chavanni.core.ledger.engine import replay_lots
 
             moves = replay_lots(ledger).matched_moves
-    mapping: dict[int, tuple[object, str]] = {}
+    from chavanni.core.ledger.models import moves_by_credit
+
+    mapping = moves_by_credit(moves)
     for mv in moves:
-        mapping[mv.in_event_id] = (mv, "in")
-        mapping[mv.out_event_id] = (mv, "out")
+        mapping[mv.out_event_id] = [mv]
     ledger.memo[key] = (moves, mapping)
     return mapping
 
@@ -1895,16 +1900,14 @@ def event_facts_with_replay(ledger, ev, replay=None) -> AcquisitionFacts:
         return facts
     if ev.event_type not in ("TRANSFER_IN", "SWITCH_IN_MERGER") and not detail.get("nps_scheme_change"):
         return facts
-    info = _matched_move_map(ledger, replay).get(ev.id)
-    if not info:
+    moves = _matched_move_map(ledger, replay).get(ev.id)
+    if not moves or any(
+        mv.in_event_id != ev.id or mv.kind not in ("own_transfer", "fund_merger", "nps_scheme_change")
+        for mv in moves
+    ):
         return facts
-    mv, side = info
-    if side != "in" or mv.kind not in ("own_transfer", "fund_merger", "nps_scheme_change"):
-        return facts
-    cost_known = facts.cost_known or bool(mv.cost_known)
-    acquired_known = facts.acquired_known or bool(
-        getattr(mv, "acquired_known", False)
-    )
+    cost_known = facts.cost_known or all(mv.cost_known for mv in moves)
+    acquired_known = facts.acquired_known or all(mv.acquired_known for mv in moves)
     if cost_known == facts.cost_known and acquired_known == facts.acquired_known:
         return facts
     return AcquisitionFacts(
@@ -1987,27 +1990,15 @@ def event_quality(ledger, ev, *, pan_id: str | None = None, replay=None) -> Qual
     from chavanni.core.ledger.settlement import is_market_sale
 
     detail = ev.detail if isinstance(ev.detail, dict) else {}
-    info = None
-    if (
-        detail.get("nps_scheme_change")
-        or ev.event_type in ("TRANSFER_IN", "SWITCH_IN_MERGER")
-        or (
-            ev.event_type == "TRANSFER_OUT"
-            and ev.amount == _ZERO
-            and not detail.get("merger")
-        )
-    ):
-        info = _matched_move_map(ledger, replay).get(ev.id)
     reasons: list[QualityReason] = []
     if detail.get("nps_scheme_change"):
         # A scheme change row is never edited directly.  Its quality follows the replay: known
         # when the source lots carried cost and dates, otherwise one cause on the outgoing row
         # pointing at the old scheme, never a refused edit link.
-        if info is not None:
-            mv, side = info
+        for mv in _matched_move_map(ledger, replay).get(ev.id, ()):
             if (
                 mv.kind == "nps_scheme_change"
-                and side == "out"
+                and mv.out_event_id == ev.id
                 and not (mv.cost_known and mv.acquired_known)
             ):
                 cause = _nps_change_cause_reason(ledger, ev, mv, replay)
@@ -2028,11 +2019,9 @@ def event_quality(ledger, ev, *, pan_id: str | None = None, replay=None) -> Qual
     elif is_market_sale(ev.event_type, detail):
         reasons.append(make_reason(SALE_PRICE_UNKNOWN))
     elif ev.event_type == "TRANSFER_OUT" and ev.amount == _ZERO and not detail.get("merger") and not detail.get("nps_charge"):
-        if not (
-            info is not None
-            and info[0].kind in ("own_transfer", "nps_scheme_change")
-            and info[0].cost_known
-            and getattr(info[0], "acquired_known", False)
+        if not any(
+            mv.kind in ("own_transfer", "nps_scheme_change") and mv.cost_known and mv.acquired_known
+            for mv in _matched_move_map(ledger, replay).get(ev.id, ())
         ):
             reasons.append(make_reason(DISPOSAL_VALUE_UNKNOWN))
     inst = ledger.instruments.get(ev.instrument_id)

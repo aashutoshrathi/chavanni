@@ -3686,14 +3686,13 @@ def _reorder_matched_day(
 
     for out_id, in_id in links:
         add_edge(out_id, in_id)
-    incoming = {in_id: out_id for out_id, in_id in links}
-    for in_id, paired_out in incoming.items():
+    for in_id in dict.fromkeys(in_id for _, in_id in links):
         in_ev = by_id[in_id]
         for out_id in day_ids.intersection(matches.out_to_in):
             out_ev = by_id[out_id]
             if (
                 out_id in moving
-                and out_id != paired_out
+                and matches.out_to_in[out_id] != in_id
                 and out_ev.account_id == in_ev.account_id
                 and out_ev.instrument_id == in_ev.instrument_id
             ):
@@ -3709,8 +3708,7 @@ def _reorder_matched_day(
                 add_edge(ev.id, out_id)
     for ev in rest:
         if (
-            matches.in_to_out
-            and ev.id in matches.in_to_out
+            ev.id in matches.in_to_outs
             and ev.event_type in ACQUISITION_EVENTS
         ):
             for other in rest:
@@ -3719,7 +3717,7 @@ def _reorder_matched_day(
                     and other.account_id == ev.account_id
                     and other.event_type in ACQUISITION_EVENTS
                     and not _is_statement_opening(other)
-                    and not (matches.in_to_out and other.id in matches.in_to_out)
+                    and other.id not in matches.in_to_outs
                 ):
                     add_edge(other.id, ev.id)
     for ev in rest:
@@ -5357,21 +5355,20 @@ def _corporate_action_cycle_ids(ledger: Ledger) -> tuple[set[int], set[int]]:
     return cycle_actions, cycle_nodes
 
 
-def _incoming_slices(
-    in_id: int,
+def _debit_slices(
     out_id: int,
     matches: EventPairMatches,
     fresh: Mapping[int, list[CarriedSlice]],
     preset: Mapping[int, Sequence[CarriedSlice]],
     fallback_used: list[bool] | None,
 ) -> list[CarriedSlice]:
-    """Slices for one matched incoming event; NPS cycles may use the previous pass's slices."""
-    if in_id in fresh:
-        return fresh[in_id]
+    """A replayed debit, even an empty one, supersedes the previous pass in an NPS cycle."""
+    if out_id in fresh:
+        return fresh[out_id]
     if matches.kinds.get(out_id) == "nps_scheme_change":
         if fallback_used is not None:
             fallback_used[0] = True
-        return list(preset.get(in_id, ()))
+        return list(preset.get(out_id, ()))
     return []
 
 
@@ -6083,13 +6080,12 @@ def _replay_core(
             }
             matches = EventPairMatches(
                 out_to_in=pairs,
-                in_to_out={in_id: out_id for out_id, in_id in pairs.items()},
                 kinds={
                     out_id: matches.kinds.get(out_id, "own_transfer") for out_id in pairs
                 },
             )
     matched_out_ids = set(matches.out_to_in)
-    matched_in_ids = set(matches.in_to_out)
+    matched_in_ids = set(matches.in_to_outs)
     same_day_ids: set[int] = set()
     same_day_receivers: dict[int, int] = {}
     for out_id, in_id in matches.out_to_in.items():
@@ -6997,7 +6993,9 @@ def _replay_core(
                         base_key = (acq_date, *base_key[1:])
                     new_lots: list[OpenLot]
                     if carry_moves and ev.id in matched_in_ids:
-                        out_id = matches.in_to_out[ev.id]
+                        # NPS still admits one debit. For overlapping own transfers and
+                        # mergers keep the last match, as the old reverse index did.
+                        out_id = matches.in_to_outs[ev.id][-1]
                         out_ev = events_by_id.get(out_id)
                         if out_ev is not None:
                             new_lots = carried_incoming_lots(
@@ -7014,8 +7012,7 @@ def _replay_core(
                                 split_date=split_date,
                                 out_ev=out_ev,
                                 out_qty=abs(out_ev.quantity),
-                                slices=_incoming_slices(
-                                    ev.id,
+                                slices=_debit_slices(
                                     out_id,
                                     matches,
                                     carried_slices,
@@ -7235,7 +7232,7 @@ def _replay_core(
                     from chavanni.core.nps import is_nps_charge
 
                     if ev.id in matched_out_ids:
-                        carried_slices[matches.out_to_in[ev.id]] = []
+                        carried_slices[matches.slice_key(ev.id)] = []
                     sale_slices: list[SaleSlice] = []
                     group_accounts: list[int] = []
                     legacy_today = False
@@ -7532,7 +7529,7 @@ def _replay_core(
                         closed_matches.append(sl.match)
                         group_slices.append(sl)
                         if sl.carried:
-                            carried_slices[matches.out_to_in[ev.id]].append(
+                            carried_slices[matches.slice_key(ev.id)].append(
                                 CarriedSlice.from_match(
                                     sl.match,
                                     full_lot=sl.full_lot,
@@ -7754,9 +7751,9 @@ def _replay_core(
                 )
 
     if nps_slice_sink is not None:
-        for out_id, in_id in matches.out_to_in.items():
+        for out_id in matches.out_to_in:
             if matches.kinds.get(out_id) == "nps_scheme_change":
-                nps_slice_sink[in_id] = tuple(carried_slices.get(in_id, ()))
+                nps_slice_sink[out_id] = tuple(carried_slices.get(out_id, ()))
     matched_moves = build_matched_moves(matches, events_by_id, carried_slices, carry_moves)
     if carry_moves:
         ledger.memo[("matched_moves", cutoff)] = matched_moves
