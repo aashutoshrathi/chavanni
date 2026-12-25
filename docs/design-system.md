@@ -99,7 +99,7 @@ The last four aren't recolours. Their buttons, fields, menus and dialogs are the
 - `systems/kit.tsx` maps our component props to a system's parts. Each `systems/<name>/kit.tsx` says only where that system differs.
 - `systems/<name>/icons.tsx` gives the system's own icon for each icon we use. Import icons from `components/ui/icons`, never from a package.
 - `systems/<name>/app.css` covers what isn't a component: page titles, ledger tables, the side rail. It uses only that system's tokens.
-- The other files in those folders are copied by `scripts/vendor-systems.py`. Don't edit them by hand.
+- The other files in those folders are copied by `frontend/scripts/vendor-systems.py`. Don't edit them by hand.
 - A kit loads only when its theme is chosen, from the same server as the rest of the app. If the download fails, the theme in use stays, and the Theme button and the picker say which one couldn't be loaded. If the saved theme fails when the app opens, the app uses Passbook and tries the saved one again on the next visit.
 - Changing to or from a kit rebuilds the controls on the page. When the change isn't the person's own choice (a slow download, or another browser tab), it waits for the next visit if something was typed on the page (`theme/store.ts`).
 
@@ -109,7 +109,7 @@ The last four aren't recolours. Their buttons, fields, menus and dialogs are the
 2. Import it in `styles/theme.css`, and add its id, name and a few words to `THEMES` in `theme/themes.ts`. The picker, the command palette and the gallery read that list.
 3. Look at the gallery and at a holdings page, light and dark, on a desktop and a phone.
 
-That is all a theme needs if our components suit it. To use a system's own components, also add it to `scripts/vendor-systems.py`, write its `kit.tsx`, `icons.tsx` and `app.css`, and add a loader in `systems/index.ts`. Credit the source in `THIRD_PARTY_NOTICES.md`.
+That is all a theme needs if our components suit it. To use a system's own components, also add it to `frontend/scripts/vendor-systems.py`, write its `kit.tsx`, `icons.tsx` and `app.css`, and add a loader in `systems/index.ts`. Credit the source in `THIRD_PARTY_NOTICES.md`.
 
 ## Components
 
