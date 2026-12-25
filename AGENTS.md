@@ -6,7 +6,8 @@ Rules for coding agents. Each rule lives in one file, so follow the links and do
 
 1. Read [CONTRIBUTING.md](CONTRIBUTING.md). If the change needs an accepted issue and has none, stop and help the user write the proposal. A direct request from the maintainer counts as accepted.
 2. Search open issues and PRs. Add to an existing one instead of opening a duplicate.
-3. Follow [Development](docs/development.md) for setup and tests. **Never run `chavanni` against the default data folder:** it's the user's real ledger, and starting a branch upgrades it. Use [throwaway folders](docs/development.md#run-it-on-throwaway-data).
+3. Follow [Development](docs/development.md) for setup, worktrees and tests. Work in an isolated worktree (`./scripts/worktree.sh create` / `bootstrap` / `pr` / `clean`) so parallel agents don't collide in the main checkout. **Never run `chavanni` against the default data folder:** it's the user's real ledger, and starting a branch upgrades it. Use [`./scripts/throwaway.sh`](docs/development.md#run-it-on-throwaway-data) (never hardcode port `8765` or run `pkill -f chavanni`).
+4. Run `./scripts/pytest.sh` (parallel) rather than bare `uv run pytest` for multi-file or full Python runs, and `./scripts/check.sh static` for fast inner-loop checks.
 
 ## Rules the code must keep
 
@@ -15,9 +16,9 @@ Rules for coding agents. Each rule lives in one file, so follow the links and do
 - **Unknowns:** show `—` and say what's missing. Never put ₹0 or a guess in its place.
 - **Dates:** get business dates from `core/clock.py` (IST), never `date.today()`.
 - **One source of figures:** financial rules live in `chavanni.core`, so the web app, CLI, MCP and exports agree. The frontend only displays them.
-- **Privacy:** mask PANs in screens, logs and errors. Use only made-up personal data in code, tests, screenshots and issues.
+- **Privacy:** mask PANs in screens, logs and errors. Use only made-up personal data in code, tests, screenshots and issues — pick allow-listed sample PANs (`ABCDE1234F`, `FGHIJ5678K`, `PQRST6789K`; see `scripts/privacy-allowlist.txt`).
 - **Migrations:** add a new numbered file. Never edit one that's on `main`.
-- **Generated files:** don't hand-edit `frontend/src/api/schema.d.ts`, `docs/tax-examples.md`, lockfiles or the [copied theme files](docs/design-system.md#themes) in `frontend/src/systems`.
+- **Generated files:** don't hand-edit `frontend/src/api/schema.d.ts` (run `./scripts/update-openapi.sh`), `docs/tax-examples.md`, lockfiles or the [copied theme files](docs/design-system.md#themes) in `frontend/src/systems`.
 
 ## Read before changing
 

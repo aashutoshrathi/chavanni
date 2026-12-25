@@ -58,6 +58,26 @@ def test_untracked_files_are_not_scanned(tmp_path: Path) -> None:
     assert _run(repo).returncode == 0
 
 
+def test_include_untracked_scans_new_files_and_respects_gitignore(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {"ok.md": "nothing here\n", ".gitignore": "ignored.txt\n"},
+        allowlist=f"pan {SAMPLE_PAN}\n",
+    )
+    (repo / "ignored.txt").write_text(f"{PLANTED_PAN}\n", encoding="utf-8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text(f"{PLANTED_PAN}\n", encoding="utf-8")
+    (repo / "link.txt").symlink_to(outside)
+    assert _run(repo, "--include-untracked").returncode == 0
+
+    (repo / "new_test.py").write_text(f'PAN = "{PLANTED_PAN}"\n', encoding="utf-8")
+    res = _run(repo, "--include-untracked")
+    assert res.returncode == 1
+    assert "new_test.py:1" in res.stdout
+    assert SAMPLE_PAN in res.stdout
+    assert PLANTED_PAN not in res.stdout + res.stderr
+
+
 def test_sample_pans_are_allowed_by_the_allowlist(tmp_path: Path) -> None:
     repo = _repo(
         tmp_path,

@@ -54,7 +54,7 @@ jobs:
             else
               # Files ignored by .dockerignore and unrelated to fresh-install-docker do not change
               # the Docker image or its smoke check.
-              non_docker='^(docs/.*|tests/.*|frontend/e2e/.*|frontend/src/.*\.test\.[^/]+|frontend/src/test/.*|apps/.*|desktop/.*|deploy/.*|plugins/.*|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|CHANGELOG\.md|CONTRIBUTING\.md|AGENTS\.md|CLAUDE\.md|SECURITY\.md|LICENSE)$'
+              non_docker='^(docs/.*|tests/.*|frontend/e2e/.*|frontend/src/.*\.test\.[^/]+|frontend/src/test/.*|apps/.*|desktop/.*|deploy/.*|plugins/.*|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|\.gitattributes|CHANGELOG\.md|CONTRIBUTING\.md|AGENTS\.md|CLAUDE\.md|SECURITY\.md|LICENSE)$'
               if [ -n "$files" ] && ! grep -qvE "$non_docker" <<<"$files"; then
                 docker=false
               fi
