@@ -203,7 +203,11 @@ jobs:
           PLAYWRIGHT_WORKERS: "3"
         run: |
           shm_dir=""
-          cleanup() { [ -n "$shm_dir" ] && rm -rf "$shm_dir"; }
+          cleanup() {
+            if [ -n "$shm_dir" ]; then
+              rm -rf "$shm_dir"
+            fi
+          }
           trap cleanup EXIT
           if [ -d /dev/shm ] && [ -w /dev/shm ]; then
             shm_free_mb="$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')"

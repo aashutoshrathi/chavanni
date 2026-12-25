@@ -79,9 +79,9 @@ Findings are printed masked. Sample PANs, public hosts, and skipped files go in 
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the parts of `scripts/check.sh` side by side, plus a fresh install, on every pull request and push to `main`. Python tests run in both `TZ=UTC` and `TZ=Asia/Kolkata`. You can run one part locally with `./scripts/check.sh static`, `python`, `browser` or `docs`.
+GitHub Actions (`.github/workflows/ci.yml`) runs the parts of `scripts/check.sh` side by side, plus direct and Docker fresh-install checks, on every pull request and push to `main`. The full Python suite runs sharded in `TZ=UTC` (with speed tests run once unsharded); `TZ=Asia/Kolkata` runs the full suite on `main` and releases and the clock/core/feeds/MCP/web/column-mapping subset on pull requests, while Playwright shards run across both timezones. You can run one part locally with `./scripts/check.sh static`, `python`, `browser` or `docs`.
 
-A pull request that changes only `docs/`, top-level `.md` files or the issue and PR templates runs just the `docs` part. `main` requires a single check, **CI passed**, which fails unless every job that should have run passed.
+A pull request that changes only `docs/`, top-level `.md` files (except `README.md` and `THIRD_PARTY_NOTICES.md`, which are build inputs), or the issue and PR templates runs just the `docs` part. Test-only pull requests whose changed files are all ignored by `.dockerignore` skip the redundant Docker image rebuild. `main` requires a single check, **CI passed**, which fails unless every job that should have run passed.
 
 `scripts/pytest.sh` runs the suite in parallel and then tests marked `speed` alone, because alongside other tests they measure machine load rather than the code.
 

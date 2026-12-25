@@ -45,15 +45,25 @@ if [ "${CHAVANNI_SKIP_SPEED_TESTS:-0}" != "1" ]; then
   CHAVANNI_PYTEST_SHARD="" uv run pytest -m speed ${extra_basetemp[@]+"${extra_basetemp[@]}"} "$@" || speed_rc=$?
 fi
 
-# Exit code 5 means "no tests collected": allow either phase to be empty when targeted args
-# select only one side, but fail with 5 if neither phase collected anything.
-if [ "$main_rc" -eq 5 ] && [ "$speed_rc" -eq 5 ]; then
-  exit 5
+# Exit code 5 means "no tests collected": for targeted invocations (extra args), allow either
+# phase to be empty as long as the other collected tests. Full runs (no args) require every
+# enabled phase to collect and pass.
+if [ "$#" -gt 0 ]; then
+  if [ "$main_rc" -eq 5 ] && [ "$speed_rc" -eq 5 ]; then
+    exit 5
+  fi
+  if [ "$main_rc" -ne 0 ] && [ "$main_rc" -ne 5 ]; then
+    exit "$main_rc"
+  fi
+  if [ "$speed_rc" -ne 0 ] && [ "$speed_rc" -ne 5 ]; then
+    exit "$speed_rc"
+  fi
+  exit 0
 fi
-if [ "$main_rc" -ne 0 ] && [ "$main_rc" -ne 5 ]; then
+if [ "$main_rc" -ne 0 ]; then
   exit "$main_rc"
 fi
-if [ "$speed_rc" -ne 0 ] && [ "$speed_rc" -ne 5 ]; then
+if [ "${CHAVANNI_SKIP_SPEED_TESTS:-0}" != "1" ] && [ "$speed_rc" -ne 0 ]; then
   exit "$speed_rc"
 fi
 exit 0
