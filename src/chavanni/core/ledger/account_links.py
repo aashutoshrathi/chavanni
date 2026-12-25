@@ -783,6 +783,55 @@ def account_links(
     return AccountLinks(ledger, forced)
 
 
+def broker_link_fields(ledger: Ledger, links: AccountLinks, account_id: int) -> dict[str, object]:
+    """Build the broker-to-demat and per-fund folio link fields for an account."""
+    link_info = links.info(account_id)
+    proven = links.proven_demat(account_id)
+    return {
+        "settles_into_account_id": link_info.demat_id,
+        "settles_into_label": (
+            "A demat that isn't in Chavanni"
+            if link_info.source == "outside"
+            else links.label(link_info.demat_id)
+            if link_info.demat_id is not None
+            else None
+        ),
+        "settles_into_source": link_info.source,
+        "demat_choices": [
+            {"account_id": cid, "label": links.label(cid)}
+            for cid in links.holder_demats(account_id)
+        ],
+        "stored_link_account_id": ledger.account_links.get(account_id),
+        "stored_link_outside_demat": bool(
+            account_id in ledger.account_links and ledger.account_links[account_id] is None
+        ),
+        "proven_link_account_id": proven,
+        "proven_link_label": links.label(proven) if proven is not None else None,
+        "folio_links": [
+            {
+                "instrument_id": iid,
+                "instrument_name": (
+                    ledger.instruments[iid].name if iid in ledger.instruments else str(iid)
+                ),
+                "folio_choices": [
+                    {"account_id": fid, "label": links.label(fid)} for fid in folio_ids
+                ],
+                "settles_into_folio_account_id": links.folio_of(account_id, iid),
+                "settles_into_folio_label": (
+                    links.label(active)
+                    if (active := links.folio_of(account_id, iid)) is not None
+                    else None
+                ),
+                "stored_folio_account_id": links.stored_folio(account_id, iid),
+                "separate_units": links.folio_separate(account_id, iid),
+                "blocked": links.folio_choice_blocked(account_id, iid),
+                "blocked_reason": links.folio_choice_block_reason(account_id, iid),
+            }
+            for iid, folio_ids in links.folio_pairs(account_id)
+        ],
+    }
+
+
 def set_account_link(
     conn: sqlite3.Connection,
     account_id: int,

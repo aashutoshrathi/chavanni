@@ -12,7 +12,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import (
     FastAPI,
@@ -76,6 +76,7 @@ from chavanni.web.security_headers import (
     SecurityHeadersMiddleware,
     add_security_headers,
     internal_error_response,
+    send_response_for_scope,
 )
 
 log = logging.getLogger(__name__)
@@ -118,15 +119,7 @@ class AllowedHostMiddleware:
                     },
                 )
                 response.raw_headers = add_security_headers(list(response.raw_headers), path)
-                if scope.get("method") == "HEAD":
-                    async def send_headers_only(message: dict[str, Any]) -> None:
-                        if message["type"] == "http.response.body":
-                            message = {**message, "body": b""}
-                        await send(message)
-
-                    await response(scope, receive, send_headers_only)
-                else:
-                    await response(scope, receive, send)
+                await send_response_for_scope(response, scope, receive, send)
                 return
         await self.app(scope, receive, send)
 

@@ -215,6 +215,21 @@ def nps_details_for_instrument(inst: Any) -> NpsDetails | None:
     )
 
 
+def nps_details_payload(inst: Any) -> dict[str, Any] | None:
+    """Serialize an NPS instrument's details and tax note, or None for another kind."""
+    details = nps_details_for_instrument(inst)
+    if details is None:
+        return None
+    return {
+        "scheme_code": details.scheme_code,
+        "pension_fund_manager": details.pension_fund_manager,
+        "asset_class": details.asset_class,
+        "tier": details.tier,
+        "locked": details.locked,
+        "tax_note": NPS_TAX_NOTE,
+    }
+
+
 def nps_account_institution(tier: str) -> str:
     return NPS_TIER_INSTITUTIONS[normalize_nps_tier(tier)]
 

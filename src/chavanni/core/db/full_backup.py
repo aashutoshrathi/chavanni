@@ -37,6 +37,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from chavanni.core.backup_folders import STATEMENT_TEMP_RE
 from chavanni.core.config import Config, ConfigError, validate_config_toml_bytes
 from chavanni.core.db.atomic_restore import (
+    AtomicRestoreResult,
     StateToInstall,
     install_state_atomically,
     safe_import_relpath,
@@ -73,18 +74,7 @@ class PassphraseError(ValueError):
     """The passphrase is missing, too short or not encodable (never includes the passphrase)."""
 
 
-@dataclass(frozen=True, slots=True)
-class FullRestoreResult:
-    source: Path
-    source_version: int
-    restored_version: int
-    saved_current: Path | None
-    saved_current_verified: bool
-    master_key_restored: bool
-    statements_restored: int
-    config_restored: bool
-    saved_master_key: Path | None
-    saved_config: Path | None
+FullRestoreResult = AtomicRestoreResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -715,7 +705,7 @@ def restore_full_backup(
     state = prepare_full_backup_state(
         source, passphrase, validate_config=should_validate_config
     )
-    result = install_state_atomically(
+    return install_state_atomically(
         config,
         state,
         source=source,
@@ -724,18 +714,6 @@ def restore_full_backup(
         db_lock=db_lock,
         post_stage_hook=post_stage_hook,
         _step_hook=_step_hook,
-    )
-    return FullRestoreResult(
-        source=source,
-        source_version=result.source_version,
-        restored_version=result.restored_version,
-        saved_current=result.saved_current,
-        saved_current_verified=result.saved_current_verified,
-        master_key_restored=result.master_key_restored,
-        statements_restored=result.statements_restored,
-        config_restored=result.config_restored,
-        saved_master_key=result.saved_master_key,
-        saved_config=result.saved_config,
     )
 
 
