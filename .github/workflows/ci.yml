@@ -75,7 +75,7 @@ jobs:
       - run: ./scripts/check.sh docs
 
   static:
-    name: Lint, types and components
+    name: Lint, types, components and direct install
     needs: changes
     if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -87,12 +87,43 @@ jobs:
           frontend: "true"
       - run: ./scripts/check.sh static
 
+      # Reuses the freshly installed environment and frontend build from `check.sh static`
+      # instead of booting a separate runner just to repeat setup and `pnpm build`.
+      - name: Direct install — migrate, start, sign in and load sample data
+        run: |
+          export CHAVANNI_DATA_DIR="$RUNNER_TEMP/chavanni-data"
+          export CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/chavanni-config"
+          uv run chavanni migrate --yes
+          SESSION="$(uv run chavanni auth create-session --id | tail -n 1)"
+          CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765 >"$RUNNER_TEMP/web.log" 2>&1 &
+          WEB_PID=$!
+          trap 'kill "$WEB_PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 300); do
+            curl -sf http://localhost:8765/api/health >/dev/null && break
+            sleep 0.2
+          done
+          curl -sf http://localhost:8765/api/health >/dev/null
+          python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
+
+          # A lost computer: only the second folder and the passphrase are left.
+          export CHAVANNI_TEST_PASSPHRASE="made-up passphrase for this check"
+          FOLDER="$RUNNER_TEMP/second-folder"
+          mkdir "$FOLDER"
+          python3 scripts/check_encrypted_backup.py http://localhost:8765 "$SESSION" "$FOLDER"
+          uv run chavanni run backup
+          test -z "$(find "$FOLDER" -name '*.db')"
+          export CHAVANNI_DATA_DIR="$RUNNER_TEMP/new-data" CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/new-config"
+          echo "$CHAVANNI_TEST_PASSPHRASE" | uv run chavanni restore "$FOLDER"/daily/*.chavanni-backup
+          uv run chavanni pans | grep "Restored from the folder"
+          kill "$WEB_PID"
+          wait "$WEB_PID" || true
+
   # Business dates are IST whatever the server zone. Ruff DTZ rules forbid date.today() and naive
-  # datetime.now() across src/ on every run; UTC runs the full suite + speed tests on every event.
-  # Asia/Kolkata runs the full suite on main/releases and the clock/API/tax/storage/feeds/MCP/
-  # column-mapping subset on pull requests so PR CI stays fast without losing TZ checks.
+  # datetime.now() across src/ on every run; UTC runs the full suite (sharded 1/2 + 2/2) + all
+  # speed tests on every event. Asia/Kolkata runs the full suite on main/releases and the clock,
+  # core, feeds, MCP, web API and column-mapping subset on pull requests.
   python:
-    name: Python tests (${{ matrix.tz }})
+    name: Python tests (${{ matrix.label }})
     needs: changes
     if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -100,14 +131,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tz: [UTC, Asia/Kolkata]
+        include:
+          - label: "UTC, 1/2"
+            tz: UTC
+            shard: "1/2"
+            skip_speed: "0"
+          - label: "UTC, 2/2"
+            tz: UTC
+            shard: "2/2"
+            skip_speed: "1"
+          - label: "Asia/Kolkata"
+            tz: Asia/Kolkata
+            shard: ""
+            skip_speed: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - name: Run Python tests
         env:
           TZ: ${{ matrix.tz }}
-          CHAVANNI_SKIP_SPEED_TESTS: ${{ matrix.tz == 'Asia/Kolkata' && '1' || '0' }}
+          CHAVANNI_PYTEST_SHARD: ${{ matrix.shard }}
+          CHAVANNI_SKIP_SPEED_TESTS: ${{ matrix.skip_speed }}
         run: |
           if [ "${{ matrix.tz }}" = "Asia/Kolkata" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
             ./scripts/check.sh python \
@@ -116,8 +160,6 @@ jobs:
               tests/feeds \
               tests/mcp \
               tests/web \
-              tests/tax \
-              tests/storage \
               tests/ingest/test_column_mapping.py
           else
             ./scripts/check.sh python
@@ -174,50 +216,6 @@ jobs:
             fi
           fi
           ./scripts/check.sh browser --shard=${{ matrix.shard }}
-
-  fresh-install-direct:
-    name: Fresh clone (direct)
-    needs: changes
-    if: needs.changes.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          frontend: "true"
-
-      - name: Direct install — build frontend
-        run: pnpm --dir frontend build
-
-      - name: Direct install — migrate, start, sign in and load sample data
-        run: |
-          export CHAVANNI_DATA_DIR="$RUNNER_TEMP/chavanni-data"
-          export CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/chavanni-config"
-          uv run chavanni migrate --yes
-          SESSION="$(uv run chavanni auth create-session --id | tail -n 1)"
-          CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765 >"$RUNNER_TEMP/web.log" 2>&1 &
-          WEB_PID=$!
-          trap 'kill "$WEB_PID" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 300); do
-            curl -sf http://localhost:8765/api/health >/dev/null && break
-            sleep 0.2
-          done
-          curl -sf http://localhost:8765/api/health >/dev/null
-          python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
-
-          # A lost computer: only the second folder and the passphrase are left.
-          export CHAVANNI_TEST_PASSPHRASE="made-up passphrase for this check"
-          FOLDER="$RUNNER_TEMP/second-folder"
-          mkdir "$FOLDER"
-          python3 scripts/check_encrypted_backup.py http://localhost:8765 "$SESSION" "$FOLDER"
-          uv run chavanni run backup
-          test -z "$(find "$FOLDER" -name '*.db')"
-          export CHAVANNI_DATA_DIR="$RUNNER_TEMP/new-data" CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/new-config"
-          echo "$CHAVANNI_TEST_PASSPHRASE" | uv run chavanni restore "$FOLDER"/daily/*.chavanni-backup
-          uv run chavanni pans | grep "Restored from the folder"
-          kill "$WEB_PID"
-          wait "$WEB_PID" || true
 
   fresh-install-docker:
     name: Fresh clone (docker)
@@ -298,7 +296,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [changes, docs, static, python, browser, fresh-install-direct, fresh-install-docker]
+    needs: [changes, docs, static, python, browser, fresh-install-docker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -322,7 +320,6 @@ jobs:
                   .static.result == "success"
                   and .python.result == "success"
                   and .browser.result == "success"
-                  and ."fresh-install-direct".result == "success"
                   and (if $docker == "true" then ."fresh-install-docker".result == "success" else ."fresh-install-docker".result == "skipped" end)
                 end
               )

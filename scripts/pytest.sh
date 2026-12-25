@@ -41,7 +41,8 @@ uv run pytest -n auto --dist worksteal -m "not speed" ${extra_basetemp[@]+"${ext
 speed_rc=5
 if [ "${CHAVANNI_SKIP_SPEED_TESTS:-0}" != "1" ]; then
   speed_rc=0
-  uv run pytest -m speed ${extra_basetemp[@]+"${extra_basetemp[@]}"} "$@" || speed_rc=$?
+  # Speed tests are few and run once unsharded on the designated job so none are skipped.
+  CHAVANNI_PYTEST_SHARD="" uv run pytest -m speed ${extra_basetemp[@]+"${extra_basetemp[@]}"} "$@" || speed_rc=$?
 fi
 
 # Exit code 5 means "no tests collected": allow either phase to be empty when targeted args
