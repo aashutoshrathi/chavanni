@@ -22,7 +22,9 @@ from fractions import Fraction
 from typing import Any, cast
 
 from chavanni.core.account_labels import account_label as format_account_label
+from chavanni.core.clock import indian_fy as indian_fy
 from chavanni.core.clock import to_ist_date, today_ist
+from chavanni.core.labels import join_unique_notes as _join_notes
 from chavanni.core.ledger.account_links import (
     AccountLinks,
     LinkReplayPlan,
@@ -141,6 +143,7 @@ from chavanni.core.ledger.settlement import (
     produced_lot_key,
     safe_row_index,
 )
+from chavanni.core.number_format import plain_decimal as _plain_decimal_text
 from chavanni.core.rounding import to_paisa
 from chavanni.core.sgb import EXCHANGE_PRICE_SOURCES, clean_sgb_exchange_prices
 from chavanni.core.tax.bonus_stripping import (
@@ -430,13 +433,6 @@ MARKET_PRICE_EVENTS = frozenset(
 # gave (a buy or sale price, a stated value or a statement price), never from money left over.
 _CUSTOM_PRICE_EVENTS = frozenset({"BUY", "SELL", "REDEMPTION", "OPENING_LOT", "VALUATION"})
 FY_RE = re.compile(r"^(\d{4})-(\d{2})$")
-
-
-def indian_fy(d: date) -> str:
-    """Return Indian FY string e.g. '2026-27' for a date."""
-    start_year = d.year if d.month >= 4 else d.year - 1
-    end_short = (start_year + 1) % 100
-    return f"{start_year}-{end_short:02d}"
 
 
 def fy_bounds(fy: str) -> tuple[date, date]:
@@ -3473,21 +3469,6 @@ def _pending_units_for(
     return pending_bonus_units(
         pending.effect for (_, aid), pending in awaiting_credit.items() if aid == account_id
     )
-
-
-def _join_notes(*notes: str | None) -> str | None:
-    kept = list(dict.fromkeys(n for n in notes if n))
-    return " ".join(kept) if kept else None
-
-
-def _plain_decimal_text(value: Decimal) -> str:
-    """Plain decimal text without exponent or trailing fractional zeros (no context rounding)."""
-    if value == ZERO:
-        return "0"
-    text = format(value, "f")
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text if text not in ("-0", "") else "0"
 
 
 def _bonus_unit_noun(count: Decimal, whole_units: bool) -> str:
@@ -8237,52 +8218,51 @@ def _simple_link_outcomes(
                 left = qty
                 slices: list[tuple[date, Decimal, Decimal, str, int | None]] = []
 
-                def take_lot(
+                def consume_one(
                     source_aid: int,
                     _slices: list[tuple[date, Decimal, Decimal, str, int | None]] = slices,
                 ) -> None:
                     nonlocal left
                     queue = queues[source_aid]
-                    while left > ZERO and queue:
-                        (
+                    (
+                        lot_day,
+                        lot_units,
+                        lot_cost,
+                        lot_fees,
+                        ev_id,
+                        lot_event_type,
+                        bonus_action_id,
+                        fifo_key,
+                    ) = queue[0]
+                    piece = min(left, lot_units)
+                    if piece >= lot_units:
+                        queue.popleft()
+                        cost_piece = lot_cost
+                        fee_piece = lot_fees
+                    else:
+                        frac = piece / lot_units
+                        cost_piece = lot_cost * frac
+                        fee_piece = lot_fees * frac
+                        queue[0] = [
                             lot_day,
-                            lot_units,
-                            lot_cost,
-                            lot_fees,
+                            lot_units - piece,
+                            lot_cost - cost_piece,
+                            lot_fees - fee_piece,
                             ev_id,
                             lot_event_type,
                             bonus_action_id,
                             fifo_key,
-                        ) = queue[0]
-                        piece = min(left, lot_units)
-                        if piece >= lot_units:
-                            queue.popleft()
-                            cost_piece = lot_cost
-                            fee_piece = lot_fees
-                        else:
-                            frac = piece / lot_units
-                            cost_piece = lot_cost * frac
-                            fee_piece = lot_fees * frac
-                            queue[0] = [
-                                lot_day,
-                                lot_units - piece,
-                                lot_cost - cost_piece,
-                                lot_fees - fee_piece,
-                                ev_id,
-                                lot_event_type,
-                                bonus_action_id,
-                                fifo_key,
-                            ]
-                        _slices.append(
-                            (
-                                lot_day,
-                                piece,
-                                cost_piece + fee_piece,
-                                lot_event_type,
-                                bonus_action_id,
-                            )
+                        ]
+                    _slices.append(
+                        (
+                            lot_day,
+                            piece,
+                            cost_piece + fee_piece,
+                            lot_event_type,
+                            bonus_action_id,
                         )
-                        left -= piece
+                    )
+                    left -= piece
 
                 gk = group_of.get(aid)
                 fallback = [aid, *[x for x in account_ids if x != aid]]
@@ -8322,52 +8302,12 @@ def _simple_link_outcomes(
                             if take:
                                 best_aid = cand_aid
                                 best_lot = cand_lot
-                        queue = queues[best_aid]
-                        (
-                            lot_day,
-                            lot_units,
-                            lot_cost,
-                            lot_fees,
-                            ev_id,
-                            lot_event_type,
-                            bonus_action_id,
-                            fifo_key,
-                        ) = queue[0]
-                        piece = min(left, lot_units)
-                        if piece >= lot_units:
-                            queue.popleft()
-                            cost_piece = lot_cost
-                            fee_piece = lot_fees
-                        else:
-                            frac = piece / lot_units
-                            cost_piece = lot_cost * frac
-                            fee_piece = lot_fees * frac
-                            queue[0] = [
-                                lot_day,
-                                lot_units - piece,
-                                lot_cost - cost_piece,
-                                lot_fees - fee_piece,
-                                ev_id,
-                                lot_event_type,
-                                bonus_action_id,
-                                fifo_key,
-                            ]
-                        slices.append(
-                            (
-                                lot_day,
-                                piece,
-                                cost_piece + fee_piece,
-                                lot_event_type,
-                                bonus_action_id,
-                            )
-                        )
-                        left -= piece
+                        consume_one(best_aid)
                 if left > ZERO:
                     # Other accounts as today: source account first, then account order.
                     for source_aid in fallback:
-                        if left <= ZERO:
-                            break
-                        take_lot(source_aid)
+                        while left > ZERO and queues[source_aid]:
+                            consume_one(source_aid)
                 buckets: dict[tuple[object, ...], list[Decimal]] = {}
                 cost_total = ZERO
                 for lot_day, piece, cost, lot_event_type, bonus_action_id in slices:

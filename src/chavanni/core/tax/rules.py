@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
+from chavanni.core.clock import add_months as add_months
+from chavanni.core.clock import indian_fy
+from chavanni.core.labels import join_notes as _join_notes
 from chavanni.core.number_format import format_inr
 from chavanni.core.rounding import to_paisa
 from chavanni.core.sgb import SgbDetails
@@ -773,21 +775,6 @@ def _fy_start_year(fy: str) -> int:
     return start
 
 
-def _fy_for_date(d: date) -> str:
-    start = d.year if d.month >= 4 else d.year - 1
-    return f"{start}-{(start + 1) % 100:02d}"
-
-
-def add_months(d: date, months: int) -> date:
-    """Add calendar months clamping day to target month's end (for Sec 2(42A) holding period)."""
-    # See docs/tax-rules.md#holding-periods
-    total_months = (d.year * 12 + (d.month - 1)) + months
-    year, month_idx = divmod(total_months, 12)
-    month = month_idx + 1
-    last_day = calendar.monthrange(year, month)[1]
-    return date(year, month, min(d.day, last_day))
-
-
 @dataclass(frozen=True, slots=True)
 class TaxRuleDecision:
     rule_version: str
@@ -929,7 +916,7 @@ def split_term_unknown_note(split_date: date) -> str:
 
 
 def guessed_loss_long_note(sell_date: date) -> str:
-    section = section_label("112", _fy_for_date(sell_date)) or "section 112"
+    section = section_label("112", indian_fy(sell_date)) or "section 112"
     return (
         "Not verified: this fund's tax class is a guess. A loss or break-even on units held more than "
         f"12 months is counted as a long-term capital loss under {section}, not a short-term loss, "
@@ -949,11 +936,6 @@ def guessed_term_unknown_note() -> str:
         "whether it is sold at a gain or a loss, which is unknown without a price and a known cost "
         "(docs/tax-rules.md#fund-classifier)."
     )
-
-
-def _join_notes(*notes: str | None) -> str | None:
-    kept = [n for n in notes if n]
-    return " ".join(kept) if kept else None
 
 
 _DEMAT_NUMBER_RE = re.compile(r"^(?:\d{16}|IN\d{14})$")
