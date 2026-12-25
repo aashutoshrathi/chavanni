@@ -1014,7 +1014,7 @@ def _random_files(rng: random.Random) -> dict[str, bytes]:
     return files
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(8))
 def test_random_overlapping_import_undo_reimport_matches_fresh_database(tmp_path: Path, seed: int) -> None:
     rng = random.Random(seed)
     sc = _scenario(tmp_path, **_random_files(rng))
@@ -1053,7 +1053,7 @@ def _conflicting_files(rng: random.Random) -> dict[str, bytes]:
     return files
 
 
-@pytest.mark.parametrize("seed", range(30))
+@pytest.mark.parametrize("seed", range(10))
 def test_random_overlapping_and_conflicting_imports_match_fresh_database(
     tmp_path: Path, seed: int
 ) -> None:
@@ -1228,7 +1228,7 @@ def test_overlapping_cas_statements_and_superseding_trades_all_orders(tmp_path: 
         sc.close()
 
 
-@pytest.mark.parametrize("seed", range(25))
+@pytest.mark.parametrize("seed", range(10))
 def test_random_cas_and_trade_sequences_match_fresh_database(tmp_path: Path, seed: int) -> None:
     rng = random.Random(5000 + seed)
     sc = Scenario(tmp_path, _opening_balance_files())

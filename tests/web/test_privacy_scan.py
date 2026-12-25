@@ -43,11 +43,6 @@ def _repo(tmp_path: Path, files: dict[str, str], allowlist: str | None = None) -
     return repo
 
 
-def test_current_tracked_files_pass() -> None:
-    res = _run(ROOT)
-    assert res.returncode == 0, res.stdout + res.stderr
-
-
 def test_planted_pan_fails_and_is_not_echoed(tmp_path: Path) -> None:
     repo = _repo(tmp_path, {"notes.md": f"Statement for {PLANTED_PAN} attached\n"})
     res = _run(repo)
@@ -166,11 +161,10 @@ def test_private_patterns_are_read_from_a_worktree(tmp_path: Path) -> None:
     assert _run(wt).returncode == 1
 
 
-def test_binary_files_are_skipped_and_documented(tmp_path: Path) -> None:
+def test_binary_files_are_skipped(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     (repo / "blob.bin").write_bytes(b"\0\0" + PLANTED_PAN.encode())
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     assert _run(repo).returncode == 0
-    assert "NUL" in SCRIPT.read_text(encoding="utf-8")

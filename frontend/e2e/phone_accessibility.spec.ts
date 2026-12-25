@@ -14,9 +14,11 @@ let emptyServer: AppServer;
 let edgeServer: AppServer;
 
 test.beforeAll(async () => {
-  defaultServer = await startServer({ dataset: "default" });
-  emptyServer = await startServer({ dataset: "empty" });
-  edgeServer = await startServer({ dataset: "edge" });
+  [defaultServer, emptyServer, edgeServer] = await Promise.all([
+    startServer({ dataset: "default" }),
+    startServer({ dataset: "empty" }),
+    startServer({ dataset: "edge" }),
+  ]);
 });
 
 test.afterAll(async () => {
