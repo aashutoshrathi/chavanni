@@ -7,6 +7,10 @@ __pycache__
 .ruff_cache
 frontend/node_modules
 frontend/dist
+frontend/e2e
+frontend/test-results
+frontend/src/**/*.test.*
+frontend/src/test
 .pnpm-store
 src/chavanni/web/static
 .docker-data
@@ -16,3 +20,9 @@ src/chavanni/web/static
 .env
 master.key
 tests
+docs
+deploy
+desktop
+apps
+plugins
+scripts

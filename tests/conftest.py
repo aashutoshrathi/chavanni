@@ -68,6 +68,40 @@ class NextMigration:
         return path
 
 
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Optionally select one deterministic shard when CHAVANNI_PYTEST_SHARD=index/total is set."""
+    spec = os.environ.get("CHAVANNI_PYTEST_SHARD", "").strip()
+    if not spec:
+        return
+    parts = spec.split("/")
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        raise pytest.UsageError(
+            f"Invalid CHAVANNI_PYTEST_SHARD={spec!r}; expected '<1-based index>/<total>'."
+        )
+    shard_index, shard_total = int(parts[0]), int(parts[1])
+    if not (1 <= shard_index <= shard_total):
+        raise pytest.UsageError(
+            f"Invalid CHAVANNI_PYTEST_SHARD={spec!r}; index must be in 1..{shard_total}."
+        )
+    if shard_total == 1:
+        return
+    # Run after pytest's -m/-k filtering (trylast) and round-robin across collected order so heavy
+    # files and parametrized families split evenly while xdist workers agree on item ordering.
+    selected: list[pytest.Item] = []
+    deselected: list[pytest.Item] = []
+    for i, item in enumerate(items):
+        if i % shard_total == shard_index - 1:
+            selected.append(item)
+        else:
+            deselected.append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = selected
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _no_real_network() -> Iterator[None]:
     """Tests never reach the network: only an explicit MockTransport may answer a request."""
