@@ -180,6 +180,8 @@ for (const theme of ["passbook", "quartz", "glaze", "lime", "sodium"]) {
   test(`${theme}: what blocks an import is readable beside the commit button`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await openWith(page, theme, "light", "/inbox");
+    // A theme that arrives after the file is chosen waits for the next visit, and Passbook would be tested instead.
+    if (theme !== "passbook") await expect(page.locator("html")).toHaveClass(new RegExp(theme));
     await page.locator('input[type="file"]').setInputFiles({
       name: "tradebook-RM4730.csv",
       mimeType: "text/csv",
@@ -189,6 +191,7 @@ for (const theme of ["passbook", "quartz", "glaze", "lime", "sodium"]) {
       ),
     });
     await page.getByRole("button", { name: /^Preview/ }).first().click();
+    const failures: string[] = [];
     const blockers = page.getByRole("alert").filter({ hasText: "ZERODHA-RM4730" });
     for (const width of [1440, 1024, 390]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -198,9 +201,8 @@ for (const theme of ["passbook", "quartz", "glaze", "lime", "sodium"]) {
       expect(box.height, `${width}px wide window`).toBeLessThan(160);
       // Inside the page's 16px gutter, so it doesn't stick out of its card on a phone.
       expect(box.x + box.width, `${width}px wide window`).toBeLessThan(width - 16);
+      await addOverflowFailures(page, `${theme} import preview at ${width}px`, failures);
     }
-    const failures: string[] = [];
-    await addOverflowFailures(page, `${theme} import preview`, failures);
     expect(failures).toEqual([]);
   });
 }

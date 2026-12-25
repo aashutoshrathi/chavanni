@@ -132,7 +132,7 @@ export const InboxPreview: React.FC<{
                     // A set width: some themes' callouts are size containers, which shrink to nothing without one.
                     <div role="alert" className="w-90 max-w-full">
                       <Callout tone="warning" title="Before you can commit:">
-                      <ul className="list-disc pl-4 space-y-0.5 text-sm">
+                      <ul className="list-disc pl-4 space-y-0.5 text-sm wrap-anywhere">
                         {missingPoints.map((point, idx) => (
                           <li
                             key={idx}
