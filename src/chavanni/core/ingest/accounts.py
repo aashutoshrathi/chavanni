@@ -1005,24 +1005,26 @@ def _is_real_account_number(
     return False
 
 
-def _account_named_by_earlier_import(
-    conn: sqlite3.Connection, account_id: int, pan: str | None
-) -> bool:
-    """Whether a still-committed import filed this account and named this PAN for it.
-
-    The file may have named the PAN or the user may have chosen it on that import. This is how a
-    real folio or demat whose owner was changed on purpose in Settings keeps working.
-    """
-    if not pan:
-        return False
-    wanted = pan.strip().upper()
+def _iter_committed_account_entries(
+    conn: sqlite3.Connection,
+    account_id: int,
+    *,
+    source_kinds: Collection[str] | None = None,
+    order_desc: bool = False,
+):
+    """Yield ``(account_key, content, statement_account_dict)`` for committed imports matching `account_id`."""
+    where = "WHERE f.status = 'committed'"
+    params: tuple[object, ...] = ()
+    if source_kinds is not None:
+        marks = ",".join("?" * len(source_kinds))
+        where += f" AND f.source_kind IN ({marks})"
+        params = tuple(source_kinds)
+    order = " ORDER BY c.seq DESC" if order_desc else ""
     rows = conn.execute(
-        """
-        SELECT c.content FROM import_commits c
-        JOIN import_files f ON f.id = c.import_file_id
-        WHERE f.status = 'committed' ORDER BY c.seq DESC
-        """
+        f"SELECT c.content FROM import_commits c JOIN import_files f ON f.id = c.import_file_id {where}{order}",
+        params,
     ).fetchall()
+    target_id = int(account_id)
     for r in rows:
         try:
             content = json.loads(r["content"])
@@ -1037,18 +1039,34 @@ def _account_named_by_earlier_import(
             for a in statement.get("accounts") or []
             if isinstance(a, dict)
         }
-        confirmations = content.get("confirmations") or {}
         for key, target in account_ids.items():
             try:
-                if int(target) != int(account_id):
+                if int(target) != target_id:
                     continue
             except (TypeError, ValueError):
                 continue
-            acc_data = accounts.get(str(key)) or {}
-            detected = str(acc_data.get("detected_pan") or "").strip().upper()
-            chosen = str(confirmations.get(key) or "").strip().upper()
-            if detected == wanted or chosen == wanted:
-                return True
+            yield str(key), content, accounts.get(str(key)) or {}
+
+
+def _account_named_by_earlier_import(
+    conn: sqlite3.Connection, account_id: int, pan: str | None
+) -> bool:
+    """Whether a still-committed import filed this account and named this PAN for it.
+
+    The file may have named the PAN or the user may have chosen it on that import. This is how a
+    real folio or demat whose owner was changed on purpose in Settings keeps working.
+    """
+    if not pan:
+        return False
+    wanted = pan.strip().upper()
+    for key, content, acc_data in _iter_committed_account_entries(
+        conn, account_id, order_desc=True
+    ):
+        confirmations = content.get("confirmations") or {}
+        detected = str(acc_data.get("detected_pan") or "").strip().upper()
+        chosen = str(confirmations.get(key) or "").strip().upper()
+        if detected == wanted or chosen == wanted:
+            return True
     return False
 
 
@@ -1061,43 +1079,16 @@ def _account_holder_pans(
         row = conn.execute("SELECT * FROM accounts WHERE id = ?", (int(account_id),)).fetchone()
     if row is not None and row["owner_pan"]:
         found.append(str(row["owner_pan"]).strip().upper())
-    rows = conn.execute(
-        """
-        SELECT c.content FROM import_commits c
-        JOIN import_files f ON f.id = c.import_file_id
-        WHERE f.status = 'committed'
-        """
-    ).fetchall()
-    for r in rows:
-        try:
-            content = json.loads(r["content"])
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(content, dict):
-            continue
-        account_ids = content.get("account_ids") or {}
-        statement = content.get("statement") or {}
-        accounts = {
-            str(a.get("account_key")): a
-            for a in statement.get("accounts") or []
-            if isinstance(a, dict)
-        }
+    for key, content, data in _iter_committed_account_entries(conn, account_id):
         confirmations = content.get("confirmations") or {}
-        for key, target in account_ids.items():
-            try:
-                if int(target) != int(account_id):
-                    continue
-            except (TypeError, ValueError):
-                continue
-            data = accounts.get(str(key)) or {}
-            for value in (
-                data.get("detected_pan"),
-                *(data.get("holder_pans") or ()),
-                confirmations.get(str(key)),
-            ):
-                text = str(value or "").strip().upper()
-                if text:
-                    found.append(text)
+        for value in (
+            data.get("detected_pan"),
+            *(data.get("holder_pans") or ()),
+            confirmations.get(key),
+        ):
+            text = str(value or "").strip().upper()
+            if text:
+                found.append(text)
     return tuple(dict.fromkeys(found))
 
 
@@ -1400,30 +1391,12 @@ def _statement_account_kinds(parsed: ParsedStatement) -> dict[str, str]:
 
 def _joint_account_has_primary_statement(conn: sqlite3.Connection, account_id: int) -> bool:
     """Whether a real statement that supplied (not copied) this account is still imported."""
-    marks = ",".join("?" * len(REAL_STATEMENT_SOURCES))
-    rows = conn.execute(
-        f"""
-        SELECT c.content FROM import_commits c
-        JOIN import_files f ON f.id = c.import_file_id
-        WHERE f.status = 'committed' AND f.source_kind IN ({marks})
-        """,
-        tuple(REAL_STATEMENT_SOURCES),
-    ).fetchall()
-    for r in rows:
-        try:
-            content = json.loads(r["content"])
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(content, dict):
-            continue
-        account_ids = content.get("account_ids") or {}
+    for key, content, _data in _iter_committed_account_entries(
+        conn, account_id, source_kinds=REAL_STATEMENT_SOURCES
+    ):
         joint_copies = {str(k) for k in (content.get("joint_copies") or ())}
-        for key, target in account_ids.items():
-            try:
-                if int(target) == int(account_id) and str(key) not in joint_copies:
-                    return True
-            except (TypeError, ValueError):
-                continue
+        if key not in joint_copies:
+            return True
     return False
 
 
