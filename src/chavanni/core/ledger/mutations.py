@@ -574,21 +574,9 @@ def format_event_decimal(value: Decimal, min_places: int) -> str:
     Sending back the value the API returned is therefore numerically equal to the stored value
     (a no-op edit), including derived 8-decimal prices.
     """
-    if value == ZERO:
-        value = ZERO
-    text = format(value, "f")
-    sign = ""
-    if text.startswith("-"):
-        sign, text = "-", text[1:]
-    int_part, dot, frac = text.partition(".")
-    if not dot:
-        frac = ""
-    if len(frac) < min_places:
-        frac = frac.ljust(min_places, "0")
-    else:
-        trimmed = frac.rstrip("0")
-        frac = trimmed if len(trimmed) >= min_places else frac[:min_places]
-    return f"{sign}{int_part}.{frac}"
+    from chavanni.core.number_format import format_decimal_min_places
+
+    return format_decimal_min_places(value, min_places)
 
 
 def _buy_sell_tolerance(qty_d: Decimal, px_d: Decimal) -> Decimal:

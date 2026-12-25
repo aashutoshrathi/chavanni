@@ -61,6 +61,7 @@ from chavanni.core.ledger.models import (
     ReplayResult,
     effective_instrument_kind,
 )
+from chavanni.core.number_format import plain_decimal as plain
 from chavanni.core.tax.bonus_stripping import statement_bonus_difference_notes
 
 # The kinds the replay applies (issue #26).
@@ -132,16 +133,6 @@ class ActionDraft:
     new_name: str | None = None
     save_key: str | None = None
     save_fingerprint: str | None = None
-
-
-def plain(value: Decimal) -> str:
-    """A Decimal as exact plain digits without trailing zeros or an exponent."""
-    if value == ZERO:
-        return "0"
-    text = format(value, "f")
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text if text not in ("-0", "") else "0"
 
 
 def _format_decimal(value: Decimal, places: int) -> str:

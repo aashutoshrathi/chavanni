@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_DOWN, Decimal, localcontext
 
+from chavanni.core.labels import join_notes as _join_notes_local
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS
 from chavanni.core.ledger.models import (
     ZERO,
@@ -36,11 +37,6 @@ from chavanni.core.ledger.settlement import (
     is_depository_row,
     is_market_sale,
 )
-
-
-def _join_notes_local(*notes: str | None) -> str | None:
-    kept = [n for n in notes if n]
-    return " ".join(kept) if kept else None
 
 
 def _split_value(total: Decimal, slice_units: Sequence[Decimal]) -> list[Decimal]:

@@ -12,6 +12,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.clock import today_ist
+from chavanni.core.labels import join_notes as _join_notes
 from chavanni.core.ledger.account_links import account_links, account_role
 from chavanni.core.ledger.engine import (
     connected_shares,
@@ -817,11 +818,6 @@ def _estimate_note(rows: list[RealizedGainRow]) -> str | None:
             "depend on older units with a missing purchase date."
         )
     return " ".join(parts) if parts else None
-
-
-def _join_notes(*notes: str | None) -> str | None:
-    kept = [n for n in notes if n]
-    return " ".join(kept) if kept else None
 
 
 def _csv_safe(val: object) -> str:
@@ -2429,21 +2425,9 @@ def export_schedule_112a_csv(report: GainsReport, *, for_pack: bool = False) -> 
 
 def harvest_decimal_text(value: Decimal, min_places: int) -> str:
     """Exact decimal text with at least `min_places` decimals, shared by API and MCP."""
-    if value == ZERO:
-        value = ZERO
-    text = format(value, "f")
-    sign = ""
-    if text.startswith("-"):
-        sign, text = "-", text[1:]
-    int_part, dot, frac = text.partition(".")
-    if not dot:
-        frac = ""
-    if len(frac) < min_places:
-        frac = frac.ljust(min_places, "0")
-    else:
-        trimmed = frac.rstrip("0")
-        frac = trimmed if len(trimmed) >= min_places else frac[:min_places]
-    return f"{sign}{int_part}.{frac}"
+    from chavanni.core.number_format import format_decimal_min_places
+
+    return format_decimal_min_places(value, min_places)
 
 
 def _step_for(kind: str) -> Decimal:

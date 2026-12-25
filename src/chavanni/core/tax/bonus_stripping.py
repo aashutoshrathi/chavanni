@@ -45,6 +45,8 @@ from decimal import ROUND_FLOOR, Decimal
 from fractions import Fraction
 
 from chavanni.core.account_labels import account_label as format_account_label
+from chavanni.core.clock import indian_fy
+from chavanni.core.labels import join_unique_notes as _join_notes
 from chavanni.core.ledger.models import (
     ONE,
     ZERO,
@@ -93,23 +95,6 @@ BONUS_PREFILL_MAX_RATIO_PART = 10
 
 def _money(value: Decimal) -> str:
     return format_inr(value, 2)
-
-
-def _plain(value: Decimal) -> str:
-    text = format(value, "f")
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text or "0"
-
-
-def _join_notes(*notes: str | None) -> str | None:
-    kept = list(dict.fromkeys(n for n in notes if n))
-    return " ".join(kept) if kept else None
-
-
-def indian_fy(d: date) -> str:
-    start = d.year if d.month >= 4 else d.year - 1
-    return f"{start}-{(start + 1) % 100:02d}"
 
 
 def bonus_stripping_applies(instrument_kind: str, sale_date: date) -> bool:
