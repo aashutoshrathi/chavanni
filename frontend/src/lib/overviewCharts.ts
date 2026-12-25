@@ -135,6 +135,7 @@ export function buildSectorBarOption(
     return {
       tooltip: {
         trigger: "axis" as const,
+        confine: true,
         backgroundColor: tokens.surfaceRaised,
         borderColor: tokens.rule,
         textStyle: { color: tokens.ink, fontSize: 12 },
