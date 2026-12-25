@@ -16,7 +16,6 @@ import {
   completeHoldingsLabel,
   formatHealthPct,
   groupHealthItems,
-  healthItemValueUnknownText,
   unpricedHoldingsLabel,
   type HealthItemLike,
 } from "../lib/dataHealth";
@@ -246,7 +245,7 @@ const ItemRow: React.FC<{
         <Money value={item.value} privacy={privacy} decimals={2} />
       ) : (
         <span className="text-sm font-normal text-ink-muted">
-          {healthItemValueUnknownText()}
+          Value not known
         </span>
       )}
     </div>
