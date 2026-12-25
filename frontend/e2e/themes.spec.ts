@@ -175,3 +175,32 @@ for (const [theme, name] of [["quartz", "Quartz"], ["glaze", "Glaze"], ["lime", 
     expect(turnedOff).toBe(false);
   });
 }
+
+for (const theme of ["passbook", "quartz", "glaze", "lime", "sodium"]) {
+  test(`${theme}: what blocks an import is readable beside the commit button`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openWith(page, theme, "light", "/inbox");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "tradebook-RM4730.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,order_execution_time\n" +
+          "RELIANCE,INE002A01018,2025-09-10,NSE,EQ,EQ,buy,false,3,1000.00,T1,1,2025-09-10T10:00:00\n"
+      ),
+    });
+    await page.getByRole("button", { name: /^Preview/ }).first().click();
+    const blockers = page.getByRole("alert").filter({ hasText: "ZERODHA-RM4730" });
+    for (const width of [1440, 1024, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect(blockers).toBeVisible();
+      const box = (await blockers.boundingBox())!;
+      expect(box.width, `${width}px wide window`).toBeGreaterThan(250);
+      expect(box.height, `${width}px wide window`).toBeLessThan(160);
+      // Inside the page's 16px gutter, so it doesn't stick out of its card on a phone.
+      expect(box.x + box.width, `${width}px wide window`).toBeLessThan(width - 16);
+    }
+    const failures: string[] = [];
+    await addOverflowFailures(page, `${theme} import preview`, failures);
+    expect(failures).toEqual([]);
+  });
+}
