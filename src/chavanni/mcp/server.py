@@ -40,7 +40,12 @@ from chavanni.core.ingest.statement_schema import (
     ALLOWED_EVENT_TYPES,
     statement_v1_json_schema,
 )
-from chavanni.core.ledger.account_links import account_links, account_role
+from chavanni.core.labels import join_notes as _join_notes
+from chavanni.core.ledger.account_links import (
+    account_links,
+    account_role,
+    broker_link_fields,
+)
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.corporate_actions import units_text
 from chavanni.core.ledger.engine import (
@@ -97,6 +102,9 @@ from chavanni.core.ledger.quality import (
     total_quality,
 )
 from chavanni.core.log_redaction import redact_text, redact_text_keep_example, uvicorn_log_config
+from chavanni.core.nps import nps_details_payload as _nps_payload
+from chavanni.core.pans import pan_id_for as _pan_id_for
+from chavanni.core.pans import pans_for_ids
 from chavanni.core.permissions import DATABASE_BUSY, is_database_busy
 from chavanni.core.review_queue import (
     ReviewConflictError,
@@ -291,16 +299,7 @@ def _restricted_allowed_pans(
     eff_scope = scope if scope is not None else _TOKEN_SCOPE.get()
     if eff_scope is None or eff_scope.allowed_pan_ids is None:
         return None
-    if not eff_scope.allowed_pan_ids:
-        return set()
-    marks = ",".join("?" for _ in eff_scope.allowed_pan_ids)
-    return {
-        str(r["pan"]).upper()
-        for r in conn.execute(
-            f"SELECT pan FROM pans WHERE pan_id IN ({marks})",
-            tuple(eff_scope.allowed_pan_ids),
-        )
-    }
+    return pans_for_ids(conn, eff_scope.allowed_pan_ids)
 
 
 _CA_ERROR_CLAUSE_SPLIT_RE = re.compile(
@@ -551,13 +550,6 @@ def _ordered_pans(ledger: Ledger) -> list[str]:
     ]
 
 
-def _pan_id_for(ledger: Ledger, pan: str | None) -> str | None:
-    if not pan:
-        return None
-    info = ledger.pans.get(pan)
-    return info.pan_id if info and info.pan_id else None
-
-
 def _effective_scope_pan(ledger: Ledger, pan: str | None) -> str | None:
     """The PAN that names a scope: explicit, or the only PAN a limited token can see."""
     if pan:
@@ -729,11 +721,6 @@ def _exemption_order_fields(reps: Iterable[GainsReport | TaxHarvestReport], fy: 
 def _headroom(value: Decimal, complete: bool) -> str | None:
     """The 112A room left as text, or None while any sale is left out (#13, #15)."""
     return f"{to_paisa(value):.2f}" if complete else None
-
-
-def _join_notes(*notes: str | None) -> str | None:
-    kept = [n for n in notes if n]
-    return " ".join(kept) if kept else None
 
 
 def _leave_out_unknown_figures(out: dict[str, Any], unknown: tuple[str, ...]) -> None:
@@ -1070,21 +1057,6 @@ def _harvest_limited_lists(
 
 
 
-def _nps_payload(inst: Any) -> dict[str, Any] | None:
-    from chavanni.core.nps import NPS_TAX_NOTE, nps_details_for_instrument
-
-    details = nps_details_for_instrument(inst)
-    if details is None:
-        return None
-    return {
-        "scheme_code": details.scheme_code,
-        "pension_fund_manager": details.pension_fund_manager,
-        "asset_class": details.asset_class,
-        "tier": details.tier,
-        "locked": details.locked,
-        "tax_note": NPS_TAX_NOTE,
-    }
-
 @dataclasses.dataclass(frozen=True, slots=True)
 class ExtReadService:
     """Shared read-only portfolio service backing both MCP read tools and `/api/ext/*` REST routes."""
@@ -1201,66 +1173,7 @@ def create_ext_read_service(
                                 mask_pran(a.external_id) if a.kind == "nps" else a.external_id
                             ),
                             **(
-                                {
-                                    "settles_into_account_id": links.info(a.id).demat_id,
-                                    "settles_into_label": (
-                                        "A demat that isn't in Chavanni"
-                                        if links.info(a.id).source == "outside"
-                                        else links.label(links.info(a.id).demat_id)
-                                        if links.info(a.id).demat_id is not None
-                                        else None
-                                    ),
-                                    "settles_into_source": links.info(a.id).source,
-                                    "demat_choices": [
-                                        {"account_id": cid, "label": links.label(cid)}
-                                        for cid in links.holder_demats(a.id)
-                                    ],
-                                    "stored_link_account_id": ledger.account_links.get(a.id),
-                                    "stored_link_outside_demat": bool(
-                                        a.id in ledger.account_links
-                                        and ledger.account_links[a.id] is None
-                                    ),
-                                    "proven_link_account_id": links.proven_demat(a.id),
-                                    "proven_link_label": (
-                                        links.label(proven)
-                                        if (proven := links.proven_demat(a.id)) is not None
-                                        else None
-                                    ),
-                                    "folio_links": [
-                                        {
-                                            "instrument_id": iid,
-                                            "instrument_name": (
-                                                ledger.instruments[iid].name
-                                                if iid in ledger.instruments
-                                                else str(iid)
-                                            ),
-                                            "folio_choices": [
-                                                {"account_id": fid, "label": links.label(fid)}
-                                                for fid in folio_ids
-                                            ],
-                                            "settles_into_folio_account_id": links.folio_of(
-                                                a.id, iid
-                                            ),
-                                            "settles_into_folio_label": (
-                                                links.label(active)
-                                                if (
-                                                    active := links.folio_of(a.id, iid)
-                                                )
-                                                is not None
-                                                else None
-                                            ),
-                                            "stored_folio_account_id": links.stored_folio(
-                                                a.id, iid
-                                            ),
-                                            "separate_units": links.folio_separate(a.id, iid),
-                                            "blocked": links.folio_choice_blocked(a.id, iid),
-                                            "blocked_reason": links.folio_choice_block_reason(
-                                                a.id, iid
-                                            ),
-                                        }
-                                        for iid, folio_ids in links.folio_pairs(a.id)
-                                    ],
-                                }
+                                broker_link_fields(ledger, links, a.id)
                                 if account_role(a) == "broker"
                                 else {}
                             ),

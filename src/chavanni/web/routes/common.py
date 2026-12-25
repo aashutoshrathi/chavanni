@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
@@ -173,6 +174,22 @@ def get_ledger_cache(request: Request) -> LedgerCache:
         return ctx.ledger_cache
     controller: DataModeController = request.app.state.data_mode
     return controller.current_cache()
+
+
+def track_coordinator_job(coordinator: Any) -> contextlib.AbstractContextManager[None]:
+    """Track a background job on `coordinator` when present, or yield immediately."""
+    return coordinator.track_job() if coordinator is not None else contextlib.nullcontext()
+
+
+def track_job(request: Request) -> contextlib.AbstractContextManager[None]:
+    """Track a foreground job against the app's restore coordinator when present."""
+    return track_coordinator_job(getattr(request.app.state, "restore_coordinator", None))
+
+
+def track_import(request: Request) -> contextlib.AbstractContextManager[None]:
+    """Track an import commit against the app's restore coordinator when present."""
+    coordinator = getattr(request.app.state, "restore_coordinator", None)
+    return coordinator.track_import() if coordinator is not None else contextlib.nullcontext()
 
 
 def schedule_price_refresh_if_needed(cfg: Config, conn: sqlite3.Connection) -> None:
