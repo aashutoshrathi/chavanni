@@ -86,7 +86,7 @@ def _wait_for_master_key(config: Config, path: Path, attempts: int = 100) -> byt
                     mode = stat.S_IMODE(path.stat().st_mode)
                     if (mode & 0o077) != 0:
                         raise
-                    if path.read_bytes().__len__() != 32:
+                    if len(path.read_bytes()) != 32:
                         raise
             time.sleep(0.005)
     raise last if last is not None else SecretKeyError(f"Could not read master key {path}.")

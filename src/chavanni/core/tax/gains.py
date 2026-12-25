@@ -659,7 +659,6 @@ class TaxHarvestReport:
 class _TrialMetrics:
     valid: bool = True
     invalid_code: str | None = None
-    invalid_reason: str | None = None
     total_tax: Decimal = ZERO
     slab_gain: Decimal = ZERO
     sale_short_gain: Decimal = ZERO
@@ -667,7 +666,7 @@ class _TrialMetrics:
     sale_lt112a_gain: Decimal = ZERO
     independent: bool = True
 
-def _estimate_note(rows: list[RealizedGainRow], fy: str) -> str | None:
+def _estimate_note(rows: list[RealizedGainRow]) -> str | None:
     """Say what the estimated tax and the tax-free room rest on when a counted sale is not verified.
 
     One line covers every reason a counted sale is marked not verified: a guessed fund class, split
@@ -904,14 +903,6 @@ def _section_totals_by_rate(rows: list[RealizedGainRow], fy: str) -> list[GainSe
 # See docs/tax-rules.md#loss-set-off
 LOSS_SET_OFF_RULE_STATUS = "not_verified"
 LOSS_SET_OFF_RULE_REF = "docs/tax-rules.md#loss-set-off"
-LOSS_SET_OFF_NOTE = (
-    "Not verified: the Act doesn't say which gains a loss goes against first when they are taxed at "
-    "different rates. Short-term results taxed at the same rate are netted first, and so are "
-    "long-term ones, as in Form ITR-2. Each net loss then goes against the lowest-taxed eligible "
-    "gains first (a long-term loss can't go against short-term gains): equity LTCG (112A), then "
-    "lower rates before higher ones, and slab-rate gains last. The tax on filing may be lower "
-    "(docs/tax-rules.md#loss-set-off)."
-)
 
 def loss_set_off_note(fy: str) -> str:
     """The loss set-off note for a FY, with the right Act's section number."""
@@ -2223,7 +2214,7 @@ def realized_gains(
         speculative_gain=to_paisa(speculative_gain),
         speculative_rows_count=len(speculative_all),
         guessed_class_count=sum(1 for r in rows if r.basis_source == SOURCE_GUESS),
-        estimate_note=_estimate_note(rows, fy),
+        estimate_note=_estimate_note(rows),
         estimate_leaves_out=estimate_leaves_out(omission_ids),
         exemption_order_rule_ids=exemption_order_ids,
         exemption_order_rule_evidence=rule_evidence_for(exemption_order_ids),
@@ -2513,13 +2504,6 @@ def _metrics_from_raw(
     return total, so.slab_left
 
 
-def _metrics_from_rows(
-    rows: list[RealizedGainRow], limit: Decimal
-) -> tuple[Decimal, Decimal]:
-    """The app's own estimated tax and slab-rate gains left after set-off for `rows`."""
-    return _metrics_from_raw(_raw_groups(rows), limit)
-
-
 def _common_ok(before: _TrialMetrics, after: _TrialMetrics) -> bool:
     """Neither estimated tax nor slab-rate gain may rise."""
     return (
@@ -2693,10 +2677,8 @@ def _trial_metrics_from_rows(
 
 
 def _make_warnings(
-    ledger: Ledger,
     instrument,
     rows: tuple[RealizedGainRow, ...],
-    sale_date: date,
     *,
     has_short_term: bool,
 ) -> tuple[HarvestWarning, ...]:
@@ -2740,7 +2722,6 @@ class _Position:
     max_units: Decimal
     step: Decimal
     breakpoints: list[Decimal]
-    total_units: Decimal
     matches_bucket: bool
     may_loss: bool = True
     may_gain: bool = True
@@ -2906,14 +2887,7 @@ class _TrialEvaluator:
             for m in rep.speculative_matches
         ):
             result = (
-                _TrialMetrics(
-                    valid=False,
-                    invalid_code="intraday_match",
-                    invalid_reason=(
-                        "A sale on this date in this account would match a same-day buy as "
-                        "speculative/intraday, so it is not a capital-gains sale."
-                    ),
-                ),
+                _TrialMetrics(valid=False, invalid_code="intraday_match"),
                 (),
             )
             self.result_cache[qty] = result
@@ -2933,16 +2907,6 @@ class _TrialEvaluator:
                     valid=False,
                     invalid_code=(
                         "unknown_order" if unknown_order else "sale_not_matched"
-                    ),
-                    invalid_reason=(
-                        "Older units with an unknown purchase date are open in the same pool, "
-                        "so a sale could take them first. Enter their purchase date and cost "
-                        "before selling the known units."
-                        if unknown_order
-                        else (
-                            "The trial sale could not be matched to known lots for the whole "
-                            "quantity, so no gain is guessed."
-                        )
                     ),
                 ),
                 (),
@@ -2964,28 +2928,14 @@ class _TrialEvaluator:
         )
         if not rows or sum((r.units for r in rows), ZERO) != qty:
             result = (
-                _TrialMetrics(
-                    valid=False,
-                    invalid_code="sale_not_matched",
-                    invalid_reason=(
-                        "The trial sale could not be matched to known lots for the whole "
-                        "quantity, so no gain is guessed."
-                    ),
-                ),
+                _TrialMetrics(valid=False, invalid_code="sale_not_matched"),
                 (),
             )
             self.result_cache[qty] = result
             return result
         if any(r.term == "EXEMPT" for r in rows):
             result = (
-                _TrialMetrics(
-                    valid=False,
-                    invalid_code="exempt_disposal",
-                    invalid_reason=(
-                        "This sale would be exempt from capital gains, so there is no taxable "
-                        "gain or loss to harvest."
-                    ),
-                ),
+                _TrialMetrics(valid=False, invalid_code="exempt_disposal"),
                 (),
             )
             self.result_cache[qty] = result
@@ -3236,7 +3186,6 @@ class _FastEvaluator:
 
 def _fast_search(
     evaluator: _FastEvaluator,
-    position: _Position,
     before: _TrialMetrics,
     mode: str,
     *,
@@ -4017,7 +3966,6 @@ def tax_harvesting(
             max_units=max_units,
             step=step,
             breakpoints=breakpoints,
-            total_units=total_units,
             matches_bucket=matches_bucket,
             may_loss=may_loss,
             may_gain=may_gain,
@@ -4160,7 +4108,6 @@ def tax_harvesting(
                 fast_eval = _FastEvaluator(pos.fast_slices, state_raw, limit, before)
                 predicted, uncertain = _fast_search(
                     fast_eval,
-                    pos,
                     before,
                     mode,
                     gain_room=state_headroom if mode == "gain" else None,
@@ -4365,10 +4312,8 @@ def tax_harvesting(
             has_short = any(r.term == "STCG" for r in rows)
             warnings = list(
                 _make_warnings(
-                    ledger,
                     opt.position.instrument,
                     rows,
-                    eval_date,
                     has_short_term=has_short,
                 )
             )

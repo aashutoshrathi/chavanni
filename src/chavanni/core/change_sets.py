@@ -162,7 +162,6 @@ _DECIMAL_CHANGE_FIELDS = frozenset(
 _ALLOWED_TXN_EDIT_KEYS = frozenset({"op", "event_id", "expected", "changes", "reason"})
 _ALLOWED_TXN_DELETE_KEYS = frozenset({"op", "event_id", "expected", "reason"})
 
-_STRICT_DECIMAL_KEYS = frozenset({"ratio_num", "ratio_den", "retained_cost_pct", "new_cost_pct"})
 _ALLOWED_CA_OP_KEYS = frozenset(
     {
         "op",

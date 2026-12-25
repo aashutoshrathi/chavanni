@@ -34,12 +34,11 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from chavanni.core.backup_folders import STATEMENT_TEMP_RE, write_second_copy_metadata
+from chavanni.core.backup_folders import STATEMENT_TEMP_RE
 from chavanni.core.config import Config, ConfigError, validate_config_toml_bytes
 from chavanni.core.db.atomic_restore import (
     StateToInstall,
     install_state_atomically,
-    recover_restore_journal,
     safe_import_relpath,
     validate_db_bytes,
 )
@@ -761,8 +760,6 @@ __all__ = [
     "is_encrypted_full_backup_bytes",
     "is_encrypted_full_backup_file",
     "prepare_full_backup_state",
-    "recover_restore_journal",
     "restore_full_backup",
     "verify_full_backup",
-    "write_second_copy_metadata",
 ]

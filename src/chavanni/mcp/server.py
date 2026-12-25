@@ -7,7 +7,6 @@ import contextvars
 import dataclasses
 import functools
 import json
-import logging
 import re
 import sqlite3
 import sys
@@ -143,8 +142,6 @@ from chavanni.core.tax.gains import (
 )
 from chavanni.core.tax.rules import RULES_DISCLAIMER, rule_evidence_for, rules_payload
 from chavanni.web.security_headers import RejectPanQueryMiddleware, SecurityHeadersMiddleware
-
-log = logging.getLogger(__name__)
 
 _VALID_EVENT_TYPES = tuple(
     sorted(
@@ -568,14 +565,6 @@ def _effective_scope_pan(ledger: Ledger, pan: str | None) -> str | None:
     if len(ledger.pans) == 1:
         return next(iter(ledger.pans))
     return None
-
-
-def _quality_payload_for(q, ledger: Ledger, pan: str | None = None, instrument_id: int | None = None):
-    return quality_payload(
-        q,
-        pan_id=_pan_id_for(ledger, pan),
-        instrument_id=instrument_id,
-    )
 
 
 def _staleness_limits(conn, cfg: Config) -> dict[str, int]:
@@ -3229,7 +3218,6 @@ def build_standalone_http_app(config: Config, mcp: MCPServer) -> Any:
         RejectPanQueryMiddleware(
             RequestLimitsMiddleware(starlette_app, config, require_session=False)
         ),
-        config,
     )
 
     async def app(scope: dict, receive: Any, send: Any) -> None:

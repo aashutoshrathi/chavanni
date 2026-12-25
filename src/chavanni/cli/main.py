@@ -1029,10 +1029,6 @@ def _run_command(
     *,
     db_lock: DatabaseAccessLock | None = None,
 ) -> None:
-    if args.command == "migrate":
-        _run_migrate(args, cfg)
-        return
-
     if args.command == "export-openapi":
         # Only describes the API: it must not create or change anyone's data folders.
         if args.output.exists() and args.output.is_dir():
@@ -1105,7 +1101,6 @@ def _run_command(
                 )
             )
             return
-        _run_desktop_helper_readonly(args, cfg)
         return
 
     if args.command == "mcp":

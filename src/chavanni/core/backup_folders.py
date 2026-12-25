@@ -46,8 +46,6 @@ STATEMENT_TEMP_RE = re.compile(r"^\.[0-9a-f]{12}-[a-z0-9_]{8}$")
 ENCRYPTED_COPY_EXTENSION = ".chavanni-backup"
 ENCRYPTED_DAILY_RE = re.compile(r"^chavanni-(\d{4}-\d{2}-\d{2})(?:-\d+)?\.chavanni-backup$")
 ENCRYPTED_MONTHLY_RE = re.compile(r"^chavanni-(\d{4}-\d{2})(?:-\d+)?\.chavanni-backup$")
-SECOND_DAILY_BASE_RE = re.compile(r"^chavanni-(\d{4}-\d{2}-\d{2})\.db$")
-SECOND_MONTHLY_BASE_RE = re.compile(r"^chavanni-(\d{4}-\d{2})\.db$")
 ALLOWED_BACKUP_KINDS = frozenset(
     {"daily", "monthly", "pre-migration", "pre-upgrade", "pre-restore"}
 )
@@ -216,14 +214,12 @@ def configure_second_backup_folder(
     `encryption_id` is the saved backup passphrase's id. A folder already marked as encrypted keeps
     its own id: if that is not the saved passphrase's, its backups ask for the passphrase again.
     """
-    from pathlib import Path as _Path
-
     if config.sample_mode:
         raise SecondBackupError("Not available with sample data.")
     text = str(value).strip()
     if not text:
         return "", None
-    path = _Path(text).expanduser()
+    path = Path(text).expanduser()
     if not path.is_absolute():
         raise SecondBackupError("The second backup folder must be an absolute path.")
     try:

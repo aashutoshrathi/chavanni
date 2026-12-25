@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote_to_bytes
 
@@ -21,7 +20,6 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from chavanni.core.config import Config
 from chavanni.core.permissions import known_problem, primary_sqlite_code
 
 # The built app is same-origin only: one script bundle, one stylesheet, self-hosted fonts and
@@ -182,19 +180,8 @@ class RejectPanQueryMiddleware:
 
 
 class SecurityHeadersMiddleware:
-    def __init__(
-        self,
-        app: Any,
-        config: Config | None = None,
-        *,
-        config_getter: Callable[[], Config] | None = None,
-    ) -> None:
+    def __init__(self, app: Any) -> None:
         self.app = app
-        self._config_getter = config_getter or (lambda: config)
-
-    @property
-    def config(self) -> Config | None:
-        return self._config_getter()
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] != "http":

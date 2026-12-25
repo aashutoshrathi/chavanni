@@ -226,10 +226,6 @@ def statement_source_limit_days(
     return None
 
 
-def _limits_from_settings(conn: sqlite3.Connection, cfg: Config) -> dict[str, int]:
-    return effective_staleness_days(conn, cfg)
-
-
 def _link(
     path: str | None,
     *,
@@ -1113,7 +1109,6 @@ def _isin_link_suggestion_items(
     holdings,
     *,
     pan: str | None,
-    bucket: str | None,
     pan_id: str | None,
     limits: Mapping[str, int],
     today: date,
@@ -1548,7 +1543,7 @@ def build_data_health(
 ) -> dict[str, Any]:
     """Build the complete Data Health payload shared by the Web API and MCP."""
     today = today or today_ist()
-    limits = dict(limits) if limits is not None else _limits_from_settings(conn, cfg)
+    limits = dict(limits) if limits is not None else effective_staleness_days(conn, cfg)
     if pan_id is None and pan:
         info = ledger.pans.get(pan)
         pan_id = info.pan_id if info and info.pan_id else None
@@ -2224,7 +2219,6 @@ def build_data_health(
                 conn,
                 holdings,
                 pan=pan,
-                bucket=bucket,
                 pan_id=pan_id,
                 limits=limits,
                 today=today,

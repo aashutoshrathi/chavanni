@@ -34,7 +34,8 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse
 from chavanni.core.ingest.pipeline.common import _cross_source_conflicts
 from chavanni.core.ingest.pipeline.undo import _insert_row_copy
 from chavanni.core.ledger.engine import (
-    _event_sort_key,
+    ACQUISITION_EVENTS,
+    DISPOSAL_EVENTS,
     compute_holdings,
     compute_reconcile,
     load_ledger,
@@ -106,6 +107,18 @@ def _import(
         force_reparse=force_reparse,
     )
     return prev, res
+
+
+def _event_sort_key(ev) -> tuple[object, ...]:
+    if ev.event_type == "OPENING_LOT":
+        prio = 0
+    elif ev.event_type in ACQUISITION_EVENTS:
+        prio = 1
+    elif ev.event_type in DISPOSAL_EVENTS:
+        prio = 2
+    else:
+        prio = 3
+    return (ev.trade_date, prio, str(ev.detail.get("order_execution_time") or ""), ev.id)
 
 
 def _state(conn: sqlite3.Connection) -> dict[str, object]:
