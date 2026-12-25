@@ -87,8 +87,10 @@ jobs:
           frontend: "true"
       - run: ./scripts/check.sh static
 
-  # Business dates are IST whatever the server zone, so the full suite runs in both.
-  # Processor-time speed tests do not depend on timezone and run once in UTC.
+  # Business dates are IST whatever the server zone. Ruff DTZ rules forbid date.today() and naive
+  # datetime.now() across src/ on every run; UTC runs the full suite + speed tests on every event.
+  # Asia/Kolkata runs the full suite on main/releases and the clock/API/tax/storage/feeds/MCP/
+  # column-mapping subset on pull requests so PR CI stays fast without losing TZ checks.
   python:
     name: Python tests (${{ matrix.tz }})
     needs: changes
@@ -102,13 +104,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: ./scripts/check.sh python
+      - name: Run Python tests
         env:
           TZ: ${{ matrix.tz }}
           CHAVANNI_SKIP_SPEED_TESTS: ${{ matrix.tz == 'Asia/Kolkata' && '1' || '0' }}
+        run: |
+          if [ "${{ matrix.tz }}" = "Asia/Kolkata" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            ./scripts/check.sh python \
+              tests/platform \
+              tests/core \
+              tests/feeds \
+              tests/mcp \
+              tests/web \
+              tests/tax \
+              tests/storage \
+              tests/ingest/test_column_mapping.py
+          else
+            ./scripts/check.sh python
+          fi
 
   browser:
-    name: Browser tests (${{ matrix.shard }})
+    name: Browser tests (${{ matrix.shard }}, ${{ matrix.tz }})
     needs: changes
     if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -116,7 +132,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        include:
+          - shard: "1/2"
+            tz: UTC
+          - shard: "2/2"
+            tz: Asia/Kolkata
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -137,6 +157,7 @@ jobs:
 
       - name: Run browser tests
         env:
+          TZ: ${{ matrix.tz }}
           PLAYWRIGHT_WORKERS: "3"
         run: |
           shm_dir=""
