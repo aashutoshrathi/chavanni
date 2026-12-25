@@ -6,12 +6,10 @@ import {
   createLatestOnly,
   formatHealthPct,
   groupHealthItems,
-  healthItemValueUnknownText,
   unpricedHoldingsLabel,
 } from "./dataHealth";
 import { qualityBadgeAriaLabel } from "./quality";
 import {
-  costQualityReasons,
   unmatchedBadgeLabel,
   unmatchedDisposalNoun,
   unmatchedSectionTitle,
@@ -53,17 +51,6 @@ describe("unmatched disposal helpers", () => {
     expect(unmatchedUnitVerb([{ event_type: "TRANSFER_OUT" }])).toBe("transferred");
     expect(unmatchedUnitVerb([{ event_type: "SELL" }])).toBe("sold");
   });
-
-  it("filters unmatched_disposal out of cost quality reasons", () => {
-    expect(
-      costQualityReasons(["cost_unknown", "unmatched_disposal"], "No earlier purchase")
-    ).toEqual({ reasons: ["cost_unknown"], note: null });
-    expect(costQualityReasons(["purchase_date_unknown"], "No date")).toEqual({
-      reasons: ["purchase_date_unknown"],
-      note: "No date",
-    });
-    expect(costQualityReasons(null, null)).toEqual({ reasons: [], note: null });
-  });
 });
 
 describe("quality and data health helpers", () => {
@@ -93,7 +80,6 @@ describe("quality and data health helpers", () => {
     expect(unpricedHoldingsLabel(1)).toBe(
       "1 holding has no price and is not counted in this percentage."
     );
-    expect(healthItemValueUnknownText()).toBe("Value not known");
     expect(completeHoldingsLabel(1, 3)).toBe("1 of 3 priced holdings has complete data.");
     expect(completeHoldingsLabel(3, 3)).toBe("All 3 priced holdings have complete data.");
     expect(completeHoldingsLabel(1, 1)).toBe("The 1 priced holding has complete data.");

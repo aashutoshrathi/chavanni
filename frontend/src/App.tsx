@@ -394,7 +394,6 @@ const AppRoot: React.FC = () => {
     doubleCounts,
     lookThrough,
     imports,
-    jobs,
     settingsSummary,
     mcpTokens,
     passkeys,
@@ -1630,7 +1629,6 @@ const AppRoot: React.FC = () => {
               onEditEvent={handleEditEvent}
               onDeleteEvent={handleDeleteEvent}
               onBulkDeleteEvents={handleBulkDeleteEvents}
-              onRemoveInstrument={handleRemoveInstrument}
               summary={holdingsSummary}
               accounts={meta?.accounts || []}
               onDataChanged={refreshData}
@@ -1893,10 +1891,8 @@ const AppRoot: React.FC = () => {
               unfinishedRef={unfinishedImport}
               onUnfinishedChange={setInboxUnfinished}
               imports={imports}
-              jobs={jobs}
               pans={pans}
               accounts={meta?.accounts || []}
-              scheduledJobs={settingsSummary?.scheduled_jobs || []}
               staleChips={dataHealth?.freshness_chips?.filter((c) => c.stale) || []}
               activeSubTab={inboxSubTab}
               pendingReviewCount={pendingReviewCount}
@@ -1918,7 +1914,6 @@ const AppRoot: React.FC = () => {
               onAlertsStatus={handleAlertsStatus}
               privacy={privacy}
               sampleMode={dataMode === "sample"}
-              onNavigateSettings={() => setTab("settings")}
               onPreview={async (fd) =>
                 apiJson<ImportPreviewResponse>("/api/imports/preview", {
                   method: "POST",

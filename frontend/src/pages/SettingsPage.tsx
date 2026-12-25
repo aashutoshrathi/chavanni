@@ -8,6 +8,10 @@ import { SettingsMcpTab, type McpPreset } from "../components/settings/SettingsM
 import { SettingsSecurityTab } from "../components/settings/SettingsSecurityTab";
 import { SettingsSystemTab } from "../components/settings/SettingsSystemTab";
 import { Callout, Tabs } from "../components/ui";
+import {
+  prepareCreationOptions,
+  serializeAttestationCredential,
+} from "../lib/webauthn";
 
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
 type McpTokenDto = components["schemas"]["McpTokenDto"];
@@ -85,26 +89,6 @@ export interface SettingsPageProps {
   onResetNotes: () => Promise<void>;
   onRestored?: (res: RestoreResponse) => Promise<void> | void;
   onRefresh: () => Promise<void>;
-}
-
-function bufferToBase64url(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let str = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    str += String.fromCharCode(bytes[i]);
-  }
-  return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function base64urlToBuffer(b64u: string): ArrayBuffer {
-  const pad = b64u.length % 4 === 0 ? "" : "=".repeat(4 - (b64u.length % 4));
-  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + pad;
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  return bytes.buffer;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
@@ -232,35 +216,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       if (!optRes.ok)
         throw new Error((await optRes.json()).detail || "Failed to start passkey registration");
       const { challenge_id, options } = await optRes.json();
-      const publicKey: PublicKeyCredentialCreationOptions = {
-        ...options,
-        challenge: base64urlToBuffer(options.challenge),
-        user: { ...options.user, id: base64urlToBuffer(options.user.id) },
-        excludeCredentials: (options.excludeCredentials || []).map(
-          (c: { id: string; type: PublicKeyCredentialType }) => ({
-            ...c,
-            id: base64urlToBuffer(c.id),
-          })
-        ),
-      };
+      const publicKey = prepareCreationOptions(options);
       const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
       if (!cred) throw new Error("Passkey creation cancelled.");
-      const resp = cred.response as AuthenticatorAttestationResponse;
       const verRes = await fetch("/api/auth/register/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           challenge_id,
           label: passkeyLabel || "Passkey",
-          credential: {
-            id: cred.id,
-            rawId: bufferToBase64url(cred.rawId),
-            type: cred.type,
-            response: {
-              attestationObject: bufferToBase64url(resp.attestationObject),
-              clientDataJSON: bufferToBase64url(resp.clientDataJSON),
-            },
-          },
+          credential: serializeAttestationCredential(cred),
         }),
       });
       if (!verRes.ok) {
