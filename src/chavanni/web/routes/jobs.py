@@ -107,6 +107,8 @@ def backfill_corporate_actions(
                 res = run_corporate_actions_backfill_job(cfg, start_d, end_d, max_span_days=366)
         else:
             res = run_corporate_actions_backfill_job(cfg, start_d, end_d, max_span_days=366)
+    except HTTPException:
+        raise
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
