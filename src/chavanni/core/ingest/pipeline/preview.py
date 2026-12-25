@@ -103,7 +103,13 @@ from chavanni.core.ledger.fixed_deposits import (
 )
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import link_resolution
-from chavanni.core.ledger.models import Ledger, MatchedMove, ReplayResult, is_etf_instrument
+from chavanni.core.ledger.models import (
+    Ledger,
+    MatchedMove,
+    ReplayResult,
+    is_etf_instrument,
+    moves_by_credit,
+)
 from chavanni.core.ledger.mutations import (
     list_ignored_instruments,
     match_ignored_instrument,
@@ -1084,7 +1090,7 @@ def preview_statement(
             for row_idx in clash_rows:
                 ev = parsed.events[row_idx]
                 fp_by_row[
-                    incoming_fingerprint(ev, partner=event_partners.get(id(ev)))
+                    incoming_fingerprint(ev, partners=event_partners.get(id(ev), ()))
                 ].append(row_idx)
             ledger_fps: dict[int, str | None] = {}
             fixed_stored: set[int] = set()
@@ -1307,7 +1313,7 @@ def preview_statement(
                 conn,
                 pan=decision_pan,
                 account_identity=decision_identity,
-                incoming_fp=incoming_fingerprint(ev, partner=event_partners.get(id(ev))),
+                incoming_fp=incoming_fingerprint(ev, partners=event_partners.get(id(ev), ())),
                 clashing_ids=checked_ids,
             ):
                 skipped_before_flag = True
@@ -1767,7 +1773,7 @@ def _preview_depository_groups(
                 replays[id(ledger_obj)] = (ledger_obj, replay_lots(ledger_obj))
             return replays[id(ledger_obj)][1]
 
-        moves_in: dict[int, MatchedMove] | None = None
+        moves_in: dict[int, list[MatchedMove]] | None = None
 
         def _recorded_cost_source(event_ids: list[int | None]) -> str | None:
             """The own accounts whose recorded transfers out give every credit its cost, if they do."""
@@ -1776,17 +1782,20 @@ def _preview_depository_groups(
             if ledger_after is None or not event_ids:
                 return None
             if moves_in is None:
-                moves_in = {m.in_event_id: m for m in _replay_of(ledger_after).matched_moves}
+                moves_in = moves_by_credit(_replay_of(ledger_after).matched_moves)
             sources: list[str] = []
             events = {ev.id: ev for ev in ledger_after.events}
             for event_id in event_ids:
-                move = moves_in.get(event_id) if event_id is not None else None
-                if move is None or not move.cost_known:
+                moves = moves_in.get(event_id) if event_id is not None else None
+                if not moves:
                     return None
-                acc = ledger_after.accounts[events[move.out_event_id].account_id]
-                label = format_account_label(acc.institution, acc.external_id, acc.kind)
-                if label not in sources:
-                    sources.append(label)
+                for move in moves:
+                    if not move.cost_known:
+                        return None
+                    acc = ledger_after.accounts[events[move.out_event_id].account_id]
+                    label = format_account_label(acc.institution, acc.external_id, acc.kind)
+                    if label not in sources:
+                        sources.append(label)
             return ", ".join(sources)
 
         groups_by_key: dict[str, DepositoryGroupPreview] = {}

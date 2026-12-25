@@ -120,12 +120,24 @@ _MERGER_BLOCKED_WORDS_RE = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class EventPairMatches:
-    """Outgoing -> incoming event ids matched between accounts/folios (one-to-one)."""
+    """Each debit links to one credit. Keep all sources of each credit together."""
 
     out_to_in: dict[int, int] = field(default_factory=dict)
-    in_to_out: dict[int, int] = field(default_factory=dict)
-    # out event id -> "own_transfer" | "fund_merger"
     kinds: dict[int, str] = field(default_factory=dict)
+    in_to_outs: dict[int, tuple[int, ...]] = field(init=False)
+
+    def __post_init__(self) -> None:
+        sources: dict[int, list[int]] = defaultdict(list)
+        for out_id, in_id in self.out_to_in.items():
+            sources[in_id].append(out_id)
+        object.__setattr__(self, "in_to_outs", {k: tuple(v) for k, v in sources.items()})
+
+    def slice_key(self, out_id: int) -> int:
+        # An own transfer and a merger can claim the same credit. They historically
+        # share one slot, with the last debit replayed supplying the slices.
+        if self.kinds.get(out_id) == "nps_scheme_change":
+            return out_id
+        return self.in_to_outs[self.out_to_in[out_id]][-1]
 
 
 def row_words(ev: LedgerEvent) -> str:
@@ -274,7 +286,6 @@ def match_own_transfers(ledger: Ledger, cutoff: date | None = None) -> EventPair
     pairs = mutual_unique(outs, ins, accepts)
     result = EventPairMatches(
         out_to_in=pairs,
-        in_to_out={in_id: out_id for out_id, in_id in pairs.items()},
         kinds={out_id: "own_transfer" for out_id in pairs},
     )
     ledger.memo[key] = result
@@ -428,7 +439,6 @@ def match_fund_mergers(ledger: Ledger, cutoff: date | None = None) -> EventPairM
     pairs = _drop_cycle_mergers(pairs, events_by_id)
     result = EventPairMatches(
         out_to_in=pairs,
-        in_to_out={in_id: out_id for out_id, in_id in pairs.items()},
         kinds={out_id: "fund_merger" for out_id in pairs},
     )
     ledger.memo[key] = result
@@ -468,7 +478,6 @@ def match_nps_scheme_changes(ledger: Ledger, cutoff: date | None = None) -> Even
             pairs[group["out"][0].id] = group["in"][0].id
     result = EventPairMatches(
         out_to_in=pairs,
-        in_to_out={in_id: out_id for out_id, in_id in pairs.items()},
         kinds={out_id: "nps_scheme_change" for out_id in pairs},
     )
     ledger.memo[key] = result
@@ -488,7 +497,6 @@ def move_matches(ledger: Ledger, cutoff: date | None = None) -> EventPairMatches
     pairs = {**own.out_to_in, **mergers.out_to_in, **nps.out_to_in}
     result = EventPairMatches(
         out_to_in=pairs,
-        in_to_out={in_id: out_id for out_id, in_id in pairs.items()},
         kinds={**own.kinds, **mergers.kinds, **nps.kinds},
     )
     ledger.memo[key] = result
@@ -1035,16 +1043,16 @@ def order_replay_groups(
 def build_matched_moves(
     matches: EventPairMatches,
     events_by_id: Mapping[int, LedgerEvent],
-    carried_slices: Mapping[int, list[CarriedSlice]],
+    carried_slices: Mapping[int, Sequence[CarriedSlice]],
     carry_moves: bool,
 ) -> tuple[MatchedMove, ...]:
-    """ReplayResult.matched_moves: dates/units/kind, covered units and known cost/date flags."""
+    """One move per debit, with separate coverage and quality for each NPS source."""
     out: list[MatchedMove] = []
     for out_id, in_id in matches.out_to_in.items():
         out_ev, in_ev = events_by_id.get(out_id), events_by_id.get(in_id)
         if out_ev is None or in_ev is None:
             continue
-        slices = carried_slices.get(in_id, [])
+        slices = carried_slices.get(matches.slice_key(out_id), [])
         out_qty = abs(out_ev.quantity)
         covered_units = sum((sl.source_units for sl in slices), ZERO)
         complete = carry_moves and bool(slices) and covered_units == out_qty
