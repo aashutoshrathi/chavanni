@@ -39,18 +39,7 @@ LINK_UNVERIFIED_HOLDING_REASON = (
 
 def account_role(acc: Account) -> str:
     """Demat statement account, broker, numbered folio or folio without a number."""
-    if acc.kind == "mf_folio":
-        return "unnumbered_folio" if is_unnumbered_folio(acc.external_id) else "numbered_folio"
-    if acc.kind == "broker":
-        return "broker"
-    if acc.kind == "demat":
-        inst = (acc.institution or "").strip().upper()
-        if inst in ("CDSL", "NSDL"):
-            return "demat"
-        return "broker"
-    if acc.kind == "nps":
-        return "nps"
-    return "broker"
+    return account_role_of_fields(acc.kind, acc.institution, acc.external_id)
 
 
 def account_role_of_fields(kind: str, institution: str | None, external_id: str | None = None) -> str:
@@ -713,16 +702,6 @@ class AccountLinks:
             instrument_kind, instrument_isin
         ):
             return False
-        if instrument_kind == "mutual_fund" and roles in (
-            {"broker", "numbered_folio"},
-            {"broker", "unnumbered_folio"},
-        ):
-            broker_acc = first if account_role(first) == "broker" else second
-            folio_acc = second if broker_acc is first else first
-            return (
-                instrument_id is not None
-                and self.folio_of(broker_acc.id, instrument_id) == folio_acc.id
-            )
         if (
             not first.owner_pan
             or first.owner_pan != second.owner_pan

@@ -755,7 +755,8 @@ def carried_incoming_lots(
     base_rules = tuple(
         dict.fromkeys((*acquisition_transfer_rules(ev, matched_move=True), pair_rule))
     )
-    if not slices:
+
+    def _fallback() -> list[OpenLot]:
         return [
             incoming_main_lot(
                 ev,
@@ -773,6 +774,9 @@ def carried_incoming_lots(
                 statement_bonus_credit_id=None,
             )
         ]
+
+    if not slices:
+        return _fallback()
 
     slice_units = [sl.source_units for sl in slices]
     consumed_units = sum(slice_units, ZERO)
@@ -794,23 +798,7 @@ def carried_incoming_lots(
         if rem > ZERO:
             entries.append((None, rem))
     if not entries:
-        return [
-            incoming_main_lot(
-                ev,
-                instrument_id=instrument_id,
-                account_id=account_id,
-                owner_pan=owner_pan,
-                qty=qty,
-                amount=amount,
-                fees=fees,
-                facts=facts,
-                acq_date=acq_date,
-                split_date=split_date,
-                lot_id=ev.id,
-                transfer_rule_ids=base_rules,
-                statement_bonus_credit_id=None,
-            )
-        ]
+        return _fallback()
 
     unit_parts = [u for _sl, u in entries]
     row_amount_parts = _split_value(amount, unit_parts)
