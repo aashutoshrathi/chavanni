@@ -13,32 +13,56 @@ pnpm --dir frontend test:e2e:install
 pnpm --dir frontend build
 ```
 
+## Worktrees
+
+When running multiple branches or coding agents side by side, give each task its own worktree instead of sharing the main checkout:
+
+```bash
+./scripts/worktree.sh create feat/my-change          # branch off origin/main + parallel offline dep sync
+./scripts/worktree.sh pr 123 [--bootstrap]           # detached worktree for reviewing PR #123 (no dep install until --bootstrap)
+./scripts/worktree.sh bootstrap [--build]            # sync .venv, apps/imap-cas/.venv and frontend/node_modules in parallel
+./scripts/worktree.sh status                         # list worktrees, dirty state and installed deps
+./scripts/worktree.sh clean [--apply] [--all-detached]  # preview (or with --apply, remove) clean merged worktrees
+./scripts/worktree.sh remove <path-or-branch>        # remove one finished secondary worktree explicitly
+```
+
+`bootstrap` tries `--offline` first against your local `uv` and `pnpm` caches (about 2 seconds on a warm machine) and falls back to online sync only on cache misses. `clean` is preview-only by default and skips fresh branches sitting at `origin/main` so parallel agents do not remove each other's new worktrees. `.gitattributes` sets `CHANGELOG.md merge=union` so parallel branches appending under `[Unreleased]` merge cleanly locally (review `git diff CHANGELOG.md` after merging in case two branches edited the same existing line).
+
 ## Run it on throwaway data
 
-`chavanni` uses your real ledger by default, and `chavanni start` upgrades it to the branch's database version. Set both folders first, and reuse the same two in any other terminal:
+`chavanni` uses your real ledger by default, and `chavanni start` upgrades it to the branch's database version. To spin up an isolated server on a free ephemeral port with temporary data/config folders and automatic cleanup of only its own PID (safe for parallel runs, with no hardcoded port `8765` or `pkill`):
+
+```bash
+./scripts/throwaway.sh --seed-demo                   # stay attached; prints CHAVANNI_URL and CHAVANNI_SESSION_ID
+./scripts/throwaway.sh --seed-demo -- sh -c 'curl -sf "$CHAVANNI_URL/api/health"'
+```
+
+Or run `chavanni start` directly with both throwaway folders set (reusing the same two in any other terminal) and choose **Explore with sample data** for screenshots:
 
 ```bash
 export CHAVANNI_DATA_DIR="$(mktemp -d)" CHAVANNI_CONFIG_DIR="$(mktemp -d)"
 uv run chavanni start
 ```
 
-Choose **Explore with sample data** for screenshots.
-
 ## Run the checks
 
-While working, run only the tests near your change:
+While working, run only the tests near your change (use `./scripts/pytest.sh` instead of bare `uv run pytest` for multi-file or full Python runs so pytest runs in parallel):
 
 ```bash
-uv run pytest tests/tax
+./scripts/check.sh static                                    # parallel ruff, privacy, imap-cas, OpenAPI, tsc, Vitest, build + size
+./scripts/pytest.sh tests/tax                                # parallel pytest (set CHAVANNI_PYTEST_WORKERS=4 if running side by side)
 pnpm --dir frontend exec vitest run src/lib
-pnpm --dir frontend build && pnpm --dir frontend exec playwright test e2e/review-queue.spec.ts
+./scripts/check.sh browser e2e/review-queue.spec.ts          # pass --no-build as first arg to reuse a fresh build
+./scripts/update-openapi.sh                                  # regenerate frontend/src/api/schema.d.ts safely
 ```
 
-Before opening a PR, run the full check suite — ruff lint, privacy scan of tracked files, pytest suite, OpenAPI TypeScript schema drift check, TypeScript typecheck, Vitest component tests, Vite production build, first-page JavaScript size check, and Playwright browser tests:
+Before opening a PR, run the full check suite — static checks in parallel, then non-speed pytest and Playwright browser tests side by side, then speed tests alone:
 
 ```bash
 ./scripts/check.sh
 ```
+
+`pnpm --dir frontend build` stages Vite's output into a sibling temporary directory and replaces `src/chavanni/web/static` via two instant same-filesystem renames under an ownership-checked swap lock, keeping the previous build intact if Vite fails and avoiding the multi-second empty-directory window of `emptyOutDir`.
 
 ## Frontend commands
 
@@ -75,7 +99,7 @@ Tests assert behaviour, data, privacy, and accessibility contracts. Do not pin p
 - a home-folder path (`/home/<user>/`, `/Users/<user>/`)
 - a private hostname or address (`.lan`, `.local`, `.internal`, `.home.arpa`, `.ts.net`, RFC 1918, and Tailscale IPs)
 
-Findings are printed masked. Sample PANs, public hosts, and skipped files go in `scripts/privacy-allowlist.txt`; a line can carry `privacy-scan: allow`. A personal domain the scan cannot recognise can be listed as a regular expression in the untracked file `.git/info/private-patterns`. Binary files (a NUL byte in the first 8 KB: PDF, XLSX, images, UTF-16 text) are skipped, so do not rely on this to protect committed statements.
+Findings are printed masked. Sample PANs, public hosts, and skipped files go in `scripts/privacy-allowlist.txt`; a line can carry `privacy-scan: allow`. Pass `--include-untracked` to scan new untracked (non-ignored) files before staging them. A personal domain the scan cannot recognise can be listed as a regular expression in the untracked file `.git/info/private-patterns`. Binary files (a NUL byte in the first 8 KB: PDF, XLSX, images, UTF-16 text) are skipped, so do not rely on this to protect committed statements.
 
 ## CI
 

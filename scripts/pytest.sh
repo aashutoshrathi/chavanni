@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # The whole pytest suite. Speed tests run alone at the end: beside other tests they share a
 # processor core and measure that instead of the app.
+#
+# Environment knobs:
+#   CHAVANNI_PYTEST_WORKERS     xdist worker count for the parallel phase (default: auto)
+#   CHAVANNI_SKIP_SPEED_TESTS=1 skip the serial `-m speed` phase (for fast inner-loop runs)
+#   CHAVANNI_PYTEST_SHARD=i/n   run deterministic shard i of n
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -35,14 +40,20 @@ if [ "$has_basetemp" -eq 0 ] && [ "$(uname -s)" = "Linux" ] && [ -d /dev/shm ] &
   fi
 fi
 
+workers="${CHAVANNI_PYTEST_WORKERS:-auto}"
+
 main_rc=0
-uv run pytest -n auto --dist worksteal -m "not speed" ${extra_basetemp[@]+"${extra_basetemp[@]}"} "$@" || main_rc=$?
+# Retain tmp_path folders only on failure so parallel agent runs do not fill /tmp or /dev/shm
+# with thousands of passing tests' SQLite files.
+uv run pytest -n "$workers" --dist worksteal -o tmp_path_retention_policy=failed \
+  -m "not speed" ${extra_basetemp[@]+"${extra_basetemp[@]}"} "$@" || main_rc=$?
 
 speed_rc=5
 if [ "${CHAVANNI_SKIP_SPEED_TESTS:-0}" != "1" ]; then
   speed_rc=0
-  # Speed tests are few and run once unsharded on the designated job so none are skipped.
-  CHAVANNI_PYTEST_SHARD="" uv run pytest -m speed ${extra_basetemp[@]+"${extra_basetemp[@]}"} "$@" || speed_rc=$?
+  # Speed tests are few and run once unsharded and serially (-n 0) so none are skipped or starved.
+  CHAVANNI_PYTEST_SHARD="" uv run pytest -n 0 -o tmp_path_retention_policy=failed \
+    -m speed ${extra_basetemp[@]+"${extra_basetemp[@]}"} "$@" || speed_rc=$?
 fi
 
 # Exit code 5 means "no tests collected": for targeted invocations (extra args), allow either

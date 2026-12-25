@@ -13,6 +13,8 @@ frontend/src/**/*.test.*
 frontend/src/test
 .pnpm-store
 src/chavanni/web/static
+src/chavanni/web/.static-*
+.chavanni-worktree-bootstrapping
 .docker-data
 *.db
 *.db-wal
