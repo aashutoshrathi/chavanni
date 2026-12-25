@@ -13,7 +13,12 @@ test.beforeAll(async () => {
   server = await startServer({ dataset: "two_pan" });
 });
 test.afterAll(async () => {
-  if (server) await disposeServer(server);
+  if (!server) return;
+  try {
+    server.assertNoOutside("during the update-notice tests");
+  } finally {
+    await disposeServer(server);
+  }
 });
 
 const LINKS = {

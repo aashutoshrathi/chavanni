@@ -68,23 +68,33 @@ class NextMigration:
         return path
 
 
-@pytest.fixture(autouse=True)
-def _no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(scope="session", autouse=True)
+def _no_real_network() -> Iterator[None]:
     """Tests never reach the network: only an explicit MockTransport may answer a request."""
     import httpx
 
     def _blocked(self, request):  # noqa: ANN001, ANN002
         raise httpx.ConnectError("Network access is disabled in tests.", request=request)
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _blocked)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(httpx.HTTPTransport, "handle_request", _blocked)
+        yield
 
 
-@pytest.fixture(autouse=True)
-def _no_sign_in_file_in_the_real_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """On a computer with snaps, `chavanni start` writes its sign-in file to the home folder."""
+@pytest.fixture(scope="session", autouse=True)
+def _no_sign_in_file_in_the_real_home(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """On a computer with snaps, `chavanni start` writes its sign-in file to the home folder.
+
+    Session-scoped so module-scoped TestClient teardowns (which call `sweep_handoff_files`)
+    never touch the real home directory either.
+    """
     from chavanni.web import auth
 
-    monkeypatch.setattr(auth, "SNAP_APPS_DIR", tmp_path / "no-snaps")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(auth, "SNAP_APPS_DIR", tmp_path_factory.mktemp("no-snaps"))
+        yield
 
 
 @pytest.fixture(autouse=True)

@@ -208,10 +208,11 @@ def test_slow_dns_lookup_bounded_by_timeout(monkeypatch):
 
     monkeypatch.setattr(socket, "getaddrinfo", slow_getaddrinfo)
     v = parse_and_validate_egress_url("https://slowdns.example.test/hook")
+    t0 = time.monotonic()
     try:
         with pytest.raises(SafeEgressTimeoutError):
             resolve_and_validate_addresses(v, allow_local_address=False, timeout_s=0.1)
-        assert not release.is_set()
+        assert time.monotonic() - t0 < 2.0
     finally:
         release.set()
 

@@ -171,6 +171,7 @@ describe("splitPanFromHash", () => {
       panRef: null,
       hash: "#?foo=1",
     });
+    expect(splitPanFromHash("#pan=secret?foo=1")).toEqual({ panRef: null, hash: "#?foo=1" });
     expect(splitPanFromHash(`#pan=${PAN}?foo=1`)).toEqual({ panRef: null, hash: "#?foo=1" });
     expect(splitPanFromHash("#tax")).toEqual({ panRef: null, hash: "#tax" });
     expect(splitPanFromHash(`#${PAN}?pan_id=p123456789012&foo=1`)).toEqual({

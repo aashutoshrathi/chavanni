@@ -977,7 +977,6 @@ def test_huge_heading_is_safe_and_does_not_store_row_contents(tmp_path: Path) ->
     stored = conn.execute("SELECT mapping_json FROM column_mappings").fetchone()[0]
     assert "secret value" not in stored
     assert "2026-04-10" not in stored
-    assert "MADEUP" not in stored or "MADEUP" in stored  # instrument key may be MADEUP
     conn.close()
 
 
