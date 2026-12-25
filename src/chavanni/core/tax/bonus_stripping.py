@@ -1256,26 +1256,32 @@ def apply_bonus_stripping_day(
     from chavanni.core.ledger.engine import connected_shares
 
     credit_instruments = connected_shares(ledger, {instrument_id})
+
+    def _unlinked_credit_loss(m: ClosedLotMatch) -> Decimal | None:
+        if not bonus_stripping_applies(inst.effective_kind, m.sell_date):
+            return None
+        if m.bonus_stripping_loss_ignored > ZERO:
+            return None
+        if m.sell_event_type in ("TRANSFER_OUT", "SWITCH_OUT_MERGER") and m.sale_price_known:
+            return None
+        if not (m.cost_known and m.acquired_known and m.sale_price_known):
+            return None
+        if not _can_strip(m):
+            return None
+        outcome = match_tax_outcome(ledger, m, scheme_class_fn)
+        if outcome.gain >= ZERO or outcome.decision.term == "EXEMPT":
+            return None
+        return -outcome.gain
+
     if unlinked_credits:
         ordered_credits = sorted(
             unlinked_credits, key=lambda c: (c.credit_date, c.event_id)
         )
         for idx in day_match_indices:
             m = closed_matches[idx]
-            if not bonus_stripping_applies(inst.effective_kind, m.sell_date):
+            loss_q = _unlinked_credit_loss(m)
+            if loss_q is None:
                 continue
-            if m.bonus_stripping_loss_ignored > ZERO:
-                continue
-            if m.sell_event_type in ("TRANSFER_OUT", "SWITCH_OUT_MERGER") and m.sale_price_known:
-                continue
-            if not (m.cost_known and m.acquired_known and m.sale_price_known):
-                continue
-            if not _can_strip(m):
-                continue
-            outcome = match_tax_outcome(ledger, m, scheme_class_fn)
-            if outcome.gain >= ZERO or outcome.decision.term == "EXEMPT":
-                continue
-            loss_q = -outcome.gain
             chosen_credit = None
             for credit in ordered_credits:
                 if credit.instrument_id not in credit_instruments:
@@ -1332,20 +1338,9 @@ def apply_bonus_stripping_day(
         for idx, m in enumerate(closed_matches):
             if idx in same_day_set or m.sell_date >= day:
                 continue
-            if not bonus_stripping_applies(inst.effective_kind, m.sell_date):
+            loss_q = _unlinked_credit_loss(m)
+            if loss_q is None:
                 continue
-            if m.bonus_stripping_loss_ignored > ZERO:
-                continue
-            if m.sell_event_type in ("TRANSFER_OUT", "SWITCH_OUT_MERGER") and m.sale_price_known:
-                continue
-            if not (m.cost_known and m.acquired_known and m.sale_price_known):
-                continue
-            if not _can_strip(m):
-                continue
-            outcome = match_tax_outcome(ledger, m, scheme_class_fn)
-            if outcome.gain >= ZERO or outcome.decision.term == "EXEMPT":
-                continue
-            loss_q = -outcome.gain
             chosen_later: StatementBonusCredit | None = None
             for credit in sorted(
                 same_day_unlinked, key=lambda c: (c.credit_date, c.event_id)
