@@ -419,7 +419,7 @@ def set_nps_nav_feed(
     cfg = get_config(request)
     require_full_session(request, conn, cfg)
     updated = set_app_settings(
-        conn, {"nps_nav_feed_enabled": "true" if body.enabled else "false"}, config=cfg
+        conn, {"nps_nav_feed_enabled": "true" if body.enabled else "false"}
     )
     return NpsNavFeedResponse(enabled=updated.get("nps_nav_feed_enabled") == "true")
 

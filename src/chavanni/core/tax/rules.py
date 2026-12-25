@@ -121,7 +121,6 @@ RULES_DISCLAIMER = TAX_FOOTER
 # the 10% and 12.5% sides, not about any one sale.  It is attached to the exemption and estimated
 # tax figures only when both sides have net gains left after losses and the exemption runs out.
 EXEMPTION_ORDER_RULE_ID = "ltcg_112a_exemption_order_fy2024_25"
-EXEMPTION_ORDER_RULE_REF = "docs/tax-rules.md#section-112a-exemption"
 EXEMPTION_ORDER_NOTE = (
     "Not verified: the law does not say whether the \u20b91,25,000 exemption for FY 2024-25 is set "
     "against the 10% (before 23 July 2024) gains or the 12.5% gains first. Chavanni sets it "
@@ -1022,27 +1021,6 @@ def _is_listed(
         # A real depository number or a CDSL/NSDL row proves the bond is held in demat.
         return in_demat is True
     return False
-
-
-def _holding_rule_id(
-    *,
-    kind: str,
-    listed: bool,
-    listed_unit: bool,
-    long_term: bool,
-    post_budget_24: bool,
-    split_date: date | None,
-    gain: bool | None,
-) -> str:
-    if split_date is not None and gain is not None:
-        return "holding_split_gain" if gain else "holding_split_loss"
-    if kind == "sgb":
-        return "holding_sgb_listed" if listed else "holding_sgb_not_listed"
-    if listed_unit:
-        return "holding_listed_unit_from_2024" if post_budget_24 else "holding_listed_unit_pre_2024"
-    if listed or (kind in ("equity", "etf") and long_term):
-        return "holding_12m"
-    return "holding_unlisted_from_2024" if post_budget_24 else "holding_unlisted_pre_2024"
 
 
 def _exemption_rule_id(sell_date: date) -> str:

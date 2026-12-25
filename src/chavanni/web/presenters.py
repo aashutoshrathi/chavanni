@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import re
 import sqlite3
 from collections import defaultdict
@@ -82,8 +81,6 @@ from chavanni.web.schemas import (
     TwrPointDto,
     UnmatchedSaleDto,
 )
-
-log = logging.getLogger(__name__)
 
 PAN_SHAPED_RE = re.compile(r"[A-Za-z]{5}[0-9]{4}[A-Za-z]")
 

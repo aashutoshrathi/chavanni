@@ -1013,7 +1013,7 @@ def preview_statement(
         if inst_row is None or is_opening_only or ev.detail.get("cdsl_depository_txn"):
             continue
         linked_dup = _linked_isin_duplicate_row(
-            ev, acc_id, inst_group, int(inst_row["id"]) if inst_row is not None else None
+            ev, acc_id, inst_group, int(inst_row["id"])
         )
         if linked_dup is not None:
             linked_duplicate_rows[row_idx] = int(linked_dup["id"])
@@ -1057,10 +1057,6 @@ def preview_statement(
                 ev.event_type,
                 abs(ev.quantity),
                 abs(ev.amount),
-                bool(
-                    ev.detail.get("opening_balance_only")
-                    or ev.detail.get("demat_opening_balance")
-                ),
             )
             other_rows = cross_source_conflict_cache.get(cross_key)
             if other_rows is None:

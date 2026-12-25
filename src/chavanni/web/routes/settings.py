@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 import re
 import shlex
@@ -166,9 +165,6 @@ from chavanni.web.schemas import (
     SignOutOthersResponse,
     SqliteId,
 )
-
-log = logging.getLogger(__name__)
-
 
 router = APIRouter()
 
@@ -372,7 +368,7 @@ def update_preferences(
             ) from exc
         prefs["backup_second_dir"] = normalized
     try:
-        set_app_settings(conn, prefs, config=cfg)
+        set_app_settings(conn, prefs)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     second = second_backup_status(conn, cfg)
@@ -1079,7 +1075,7 @@ async def restore_local_backup_api(
     bundle_state = None
     if is_bundle:
         try:
-            bundle_state = read_bundle_state(entry_path, entry_path.name)
+            bundle_state = read_bundle_state(entry_path)
             if bundle_state.config_files.get("config.toml") is not None:
                 validate_config_toml_bytes(
                     bundle_state.config_files["config.toml"] or b"",

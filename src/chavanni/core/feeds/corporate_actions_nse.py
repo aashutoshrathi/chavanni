@@ -40,8 +40,6 @@ MAX_BACKFILL_SPAN_DAYS = 366
 NO_DATA_DAYS_KEY = "feed_state_nse_ca_no_data_days"
 # A new name when a change here keeps rows that were dropped before, so recent files are read again.
 COVERED_DAYS_KEY = "feed_state_nse_ca_covered_days_2"
-EMPTY_RETRIES_KEY = "feed_state_nse_ca_empty_retries"
-EMPTY_MAX_ATTEMPTS = 3
 
 # Equity / ETF / SME series to keep; debt/bond/block series are ignored.
 ALLOWED_EQUITY_SERIES = frozenset({"EQ", "BE", "BZ", "SM", "ST"})
@@ -625,7 +623,6 @@ def sync_nse_corporate_actions(
     latest_date: date | None = None
     latest_zip: bytes | None = None
     latest_url: str = ""
-    http_errors: list[str] = []
 
     try:
         for delta in range(max_lookback_days + 1):
@@ -636,7 +633,6 @@ def sync_nse_corporate_actions(
             if resp.status_code == 404:
                 continue
             if resp.status_code != 200:
-                http_errors.append(f"{d.isoformat()}: HTTP {resp.status_code}")
                 raise RuntimeError(
                     f"NSE PR corporate-action download failed for {d.isoformat()} "
                     f"(HTTP {resp.status_code})."

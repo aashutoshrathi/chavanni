@@ -139,10 +139,6 @@ class EventPairMatches:
             return out_id
         return self.in_to_outs[self.out_to_in[out_id]][-1]
 
-    @property
-    def matched_event_ids(self) -> set[int]:
-        return set(self.out_to_in) | set(self.in_to_outs)
-
 
 def row_words(ev: LedgerEvent) -> str:
     detail = ev.detail if isinstance(ev.detail, dict) else {}
@@ -953,7 +949,6 @@ def carried_incoming_lots(
                 remaining_cost=cost,
                 remaining_fees=acq_fee,
                 is_sgb_primary=(sl.is_sgb_primary if sl is not None else False),
-                is_epf_taxable=False,
                 cost_known=cost_known,
                 acquired_known=acquired_known,
                 quality_note=quality_note,
@@ -1073,7 +1068,6 @@ def build_matched_moves(
                 out_instrument_id=out_ev.instrument_id,
                 in_instrument_id=in_ev.instrument_id,
                 out_units=out_qty,
-                in_units=abs(in_ev.quantity),
                 cost_known=known,
                 acquired_known=date_known,
                 covered_units=covered_units,

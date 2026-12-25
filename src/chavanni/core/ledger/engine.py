@@ -2257,7 +2257,6 @@ def _apply_share_transition(
                     units_before=units_before,
                     units_after=ZERO,
                     cost_before=cost_before,
-                    cost_after=ZERO,
                     dropped_units=dropped or ZERO,
                     fraction_note=fraction_note,
                 )
@@ -2296,15 +2295,11 @@ def _apply_share_transition(
                 lot_id=new_id,
                 account_id=account_id,
                 instrument_id=target_id,
-                event_type=lot.event_type,
                 original_units=(_share_ratio_units(lot.original_units, ca) or units),
                 remaining_units=units,
-                remaining_cost=lot.remaining_cost,
-                remaining_fees=lot.remaining_fees,
                 unit_cost=(
                     (lot.remaining_cost + lot.remaining_fees) / units if units > ZERO else ZERO
                 ),
-                bonus_stripping_adjustment=lot.bonus_stripping_adjustment,
                 queue_date=ca.ex_date,
                 fmv_2018_per_unit=fmv_unit if not before_reference else None,
                 fmv_2018_carried=carried_fmv,
@@ -2315,9 +2310,6 @@ def _apply_share_transition(
                 fifo_key=_lot_fifo_key(lot),
                 fraction_note=fraction_note,
             )
-            # Re-bind the target ISIN source for an action on or before 31 Jan 2018.
-            if before_reference:
-                new_lot = replace(new_lot, fmv_2018_source_instrument_id=target_source)
             produced_lots[(target_id, account_id)].append(
                 (ca.ex_date, new_lot, ca.id, source_instrument_id)
             )
@@ -2333,7 +2325,6 @@ def _apply_share_transition(
                 units_before=units_before,
                 units_after=new_total_units,
                 cost_before=cost_before,
-                cost_after=cost_before,
                 dropped_units=dropped or ZERO,
                 fraction_note=fraction_note,
             )
@@ -2363,7 +2354,6 @@ def _apply_share_transition(
                 units_before=units_before,
                 units_after=ZERO,
                 cost_before=cost_before,
-                cost_after=ZERO,
                 dropped_units=dropped or ZERO,
                 fraction_note=fraction_note,
             )
@@ -2483,7 +2473,6 @@ def _apply_share_transition(
             units_before=units_before,
             units_after=new_total_units,
             cost_before=cost_before,
-            cost_after=new_cost_total,
             new_cost_total=new_cost_total,
             dropped_units=dropped or ZERO,
             fraction_note=fraction_note,
@@ -2755,7 +2744,7 @@ def _run_action_step(
                     ),
                     ZERO,
                 )
-            _apply_corporate_action(lots_by_acc[aid], ca, owner_pan, aid, split_units)
+            _apply_corporate_action(lots_by_acc[aid], ca, split_units)
             if ca.action_kind == "SPLIT":
                 if linked_split and split_credit_units is not None and before_split > ZERO:
                     after_split = sum(
@@ -3006,8 +2995,6 @@ def _split_lot_units(
 def _apply_corporate_action(
     lots: deque[OpenLot],
     ca: CorporateAction,
-    owner_pan: str | None,
-    account_id: int,
     split_units: Mapping[int, Decimal],
 ) -> None:
     """Apply a split or demerger to existing open lots in place (a bonus: `_bonus_effect`).
@@ -3056,21 +3043,6 @@ def _apply_corporate_action(
                     if lot.remaining_units > ZERO
                     else ZERO
                 )
-
-
-def _event_sort_key(ev: LedgerEvent) -> tuple[date, int, str, int]:
-    # Same-day buys sort before sells. Intraday matching (match_same_day_trades) owns the
-    # speculative rule; see docs/tax-rules.md#intraday-speculative
-    if ev.event_type == "OPENING_LOT":
-        prio = 0
-    elif ev.event_type in ACQUISITION_EVENTS:
-        prio = 1
-    elif ev.event_type in DISPOSAL_EVENTS:
-        prio = 2
-    else:
-        prio = 3
-    exec_time = str(ev.detail.get("order_execution_time") or "")
-    return (ev.trade_date, prio, exec_time, ev.id)
 
 
 def _event_keys_map(
@@ -3202,7 +3174,7 @@ def match_same_day_trades(
       net buy becomes a new lot dated that trade day at the day's remaining buy cost.
     - It never matches across accounts or brokers.
 
-    Within a day both sides are taken in ``_event_sort_key`` order (execution time, then position,
+    Within a day both sides are taken in event order (execution time, then position,
     then id). The earliest buy fills and earliest sell fills are matched first, so when buys exceed
     sells the intraday cost comes from the earliest buy fills and the latest buy fill(s) — including
     the remainder of a partly matched fill — become the new lot. Each fill's amount, fees and STT
@@ -3547,19 +3519,6 @@ def _account_order_key(ledger: Ledger, account_id: int) -> tuple[int, str, str, 
     return (0 if broker else 1, acc.kind, acc.institution, acc.external_id, account_id)
 
 
-def _merge_pool_events(
-    ledger: Ledger,
-    keys: list[tuple[int, int]],
-    grouped_events: dict[tuple[int, int], list[LedgerEvent]],
-    account_ids: list[int],
-) -> list[LedgerEvent]:
-    """Sort every event in a pool with the one source key (never merge differently sorted lists)."""
-    _ = account_ids
-    all_events: list[LedgerEvent] = []
-    for key in keys:
-        all_events.extend(grouped_events[key])
-    return all_events
-
 def _units_in_lots(lots: Iterable[OpenLot]) -> Decimal:
     return sum((lot.remaining_units for lot in lots), ZERO)
 
@@ -3839,7 +3798,6 @@ def _ordered_replay_events(
 
 
 def _move_oldest_lots(
-    ledger: Ledger,
     lots_by_acc: dict[int, deque[OpenLot]],
     donor_limits: dict[int, Decimal],
     recipient_aid: int,
@@ -4623,7 +4581,7 @@ def _solve_demat_balances(
         moved = ZERO
         if needs[aid] > ZERO and donor_limits:
             moved = _move_oldest_lots(
-                ledger, lots_by_acc, donor_limits, aid, needs[aid], account_rank, next_lot_id
+                lots_by_acc, donor_limits, aid, needs[aid], account_rank, next_lot_id
             )
             needs[aid] -= moved
         best_ev, q, ordered = primary[aid]
@@ -4722,7 +4680,7 @@ def _folio_balance_decision(
         if donors:
             donor_limits = {oid: _units_in_lots(lots_by_acc[oid]) for oid in donors}
             moved = _move_oldest_lots(
-                ledger, lots_by_acc, donor_limits, aid, need, account_rank, next_lot_id
+                lots_by_acc, donor_limits, aid, need, account_rank, next_lot_id
             )
             need -= moved
     if ev.detail.get("replay_snapshot_balance"):
@@ -5403,7 +5361,6 @@ def _split_opening_bonus_lots(
     group_owner_pan: str,
     lots_by_acc: Mapping[int, list[OpenLot]],
     corporate_action_effects: list[BonusEffect],
-    awaiting_credit: dict[tuple[int, int], _PendingBonus],
 ) -> list[OpenLot]:
     """Split an entered opening balance only when the bonus split is certain (#138).
 
@@ -5696,7 +5653,6 @@ def _replay_core(
     statement_bonus_credit_totals_by_action: dict[tuple[int, int], Decimal] = {}
     share_action_effects: list[ShareActionEffect] = []
     matched_statement_share_credits: dict[int, int] = {}
-    statement_share_credit_linked_units: dict[int, Decimal] = {}
     statement_share_credit_remaining_units: dict[int, Decimal] = {}
     statement_share_credit_totals_by_action: dict[tuple[int, int], Decimal] = {}
     produced_lots: dict[tuple[int, int], list[tuple[date, OpenLot, int, int]]] = defaultdict(list)
@@ -6123,12 +6079,9 @@ def _replay_core(
                 {aid for aid, _iid in keys}, key=lambda aid: _account_order_key(ledger, aid)
             )
             pooled = pkey[0] in ("pan", "folio_link")
-            if pooled:
-                events_pool = _merge_pool_events(ledger, keys, grouped_events, p_account_ids)
-            else:
-                events_pool = []
-                for key in keys:
-                    events_pool.extend(grouped_events[key])
+            events_pool: list[LedgerEvent] = []
+            for key in keys:
+                events_pool.extend(grouped_events[key])
             has_dep = any(is_depository_row(ev) for ev in events_pool)
             for aid in p_account_ids:
                 pool_by_account[aid] = (pooled, p_account_ids, has_dep)
@@ -6894,7 +6847,6 @@ def _replay_core(
                         )
                         if linked_action is not None:
                             matched_statement_share_credits[ev.id] = linked_action.id
-                            statement_share_credit_linked_units[ev.id] = linked_units
                             statement_share_credit_remaining_units[ev.id] = remaining_units
                             for compared_aid, compared_qty in compared_units.items():
                                 key = (linked_action.id, compared_aid)
@@ -7079,7 +7031,6 @@ def _replay_core(
                             group_owner_pan,
                             lots_by_acc,
                             corporate_action_effects,
-                            awaiting_credit,
                         )
                     if (ledger.instrument_links or ledger.memo.get("_instrument_links")) or any(
                         lot.fmv_2018_source_instrument_id is not None for lot in new_lots
@@ -7776,7 +7727,6 @@ def _replay_core(
             statement_bonus_credit_remaining_units=statement_bonus_credit_remaining_units,
             statement_bonus_credit_totals_by_action=statement_bonus_credit_totals_by_action,
             matched_statement_share_credits=matched_statement_share_credits,
-            statement_share_credit_linked_units=statement_share_credit_linked_units,
             statement_share_credit_remaining_units=statement_share_credit_remaining_units,
             statement_share_credit_totals_by_action=statement_share_credit_totals_by_action,
         ),
@@ -9617,7 +9567,6 @@ def compute_unmatched_sales(
                 instrument_name=inst.name,
                 instrument_isin=inst.isin,
                 instrument_kind=inst.effective_kind,
-                instrument_bucket=inst.bucket,
                 account_id=acc.id,
                 account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
                 sell_date=ud.date,

@@ -14,9 +14,25 @@ let emptyServer: AppServer;
 let edgeServer: AppServer;
 
 test.beforeAll(async () => {
-  defaultServer = await startServer({ dataset: "default" });
-  emptyServer = await startServer({ dataset: "empty" });
-  edgeServer = await startServer({ dataset: "edge" });
+  const results = await Promise.allSettled([
+    startServer({ dataset: "default" }),
+    startServer({ dataset: "empty" }),
+    startServer({ dataset: "edge" }),
+  ]);
+  const rejected = results.find(
+    (r): r is PromiseRejectedResult => r.status === "rejected"
+  );
+  if (rejected) {
+    await Promise.allSettled(
+      results
+        .filter((r): r is PromiseFulfilledResult<AppServer> => r.status === "fulfilled")
+        .map((r) => disposeServer(r.value))
+    );
+    throw rejected.reason;
+  }
+  [defaultServer, emptyServer, edgeServer] = results.map(
+    (r) => (r as PromiseFulfilledResult<AppServer>).value
+  );
 });
 
 test.afterAll(async () => {
