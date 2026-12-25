@@ -18,36 +18,50 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request that touches only docs gets the short `docs` job. Pushes to main and releases
-  # always run everything: GitHub drops a queued main run when a newer push arrives, so a docs push
-  # could otherwise replace the only full run of the code before it.
+  # A pull request that touches only docs gets the short `docs` job. Test-only PRs skip the
+  # redundant Docker rebuild because Dockerfile ignores tests/ via .dockerignore. Pushes to main
+  # and releases always run everything: GitHub drops a queued main run when a newer push arrives,
+  # so a docs push could otherwise replace the only full run of the code before it.
   changes:
     name: What changed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       full: ${{ steps.diff.outputs.full }}
+      docker: ${{ steps.diff.outputs.docker }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2 # the pull request's merge commit and its parents
 
-      - name: Choose the full or the docs-only checks
+      - name: Choose which checks to run
         id: diff
         run: |
           set -euo pipefail
           full=true
+          docker=true
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             # --no-renames lists both sides of a move, so moving code into docs/ still counts as code.
             files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
             printf '%s\n' "$files"
+            # README.md and THIRD_PARTY_NOTICES.md are build inputs (Dockerfile / Vite), not docs-only.
             docs='^(docs/.*|[^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md)$'
-            if [ -n "$files" ] && ! grep -qvE "$docs" <<<"$files"; then
+            build_md='^(README|THIRD_PARTY_NOTICES)\.md$'
+            if [ -n "$files" ] && ! grep -qE "$build_md" <<<"$files" && ! grep -qvE "$docs" <<<"$files"; then
               full=false
+              docker=false
+            else
+              # Files ignored by .dockerignore and unrelated to fresh-install-docker do not change
+              # the Docker image or its smoke check.
+              non_docker='^(docs/.*|tests/.*|frontend/e2e/.*|frontend/src/.*\.test\.[^/]+|frontend/src/test/.*|apps/.*|desktop/.*|deploy/.*|plugins/.*|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|CHANGELOG\.md|CONTRIBUTING\.md|AGENTS\.md|CLAUDE\.md|SECURITY\.md|LICENSE)$'
+              if [ -n "$files" ] && ! grep -qvE "$non_docker" <<<"$files"; then
+                docker=false
+              fi
             fi
           fi
           echo "full=$full" | tee -a "$GITHUB_OUTPUT"
+          echo "docker=$docker" | tee -a "$GITHUB_OUTPUT"
 
   docs:
     name: Docs only
@@ -73,13 +87,14 @@ jobs:
           frontend: "true"
       - run: ./scripts/check.sh static
 
-  # Business dates are IST whatever the server zone, so the tests run in both.
+  # Business dates are IST whatever the server zone, so the full suite runs in both.
+  # Processor-time speed tests do not depend on timezone and run once in UTC.
   python:
     name: Python tests (${{ matrix.tz }})
     needs: changes
     if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -90,13 +105,18 @@ jobs:
       - run: ./scripts/check.sh python
         env:
           TZ: ${{ matrix.tz }}
+          CHAVANNI_SKIP_SPEED_TESTS: ${{ matrix.tz == 'Asia/Kolkata' && '1' || '0' }}
 
   browser:
-    name: Browser tests
+    name: Browser tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -115,53 +135,41 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm --dir frontend exec playwright install chromium
 
-      - run: ./scripts/check.sh browser
+      - name: Run browser tests
+        env:
+          PLAYWRIGHT_WORKERS: "3"
+        run: |
+          shm_dir=""
+          cleanup() { [ -n "$shm_dir" ] && rm -rf "$shm_dir"; }
+          trap cleanup EXIT
+          if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+            shm_free_mb="$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')"
+            case "$shm_free_mb" in
+              ''|*[!0-9]*) shm_free_mb=0 ;;
+            esac
+            if [ "$shm_free_mb" -ge 1024 ]; then
+              shm_dir="$(mktemp -d /dev/shm/chavanni-e2e.XXXXXX)"
+              export TMPDIR="$shm_dir"
+            fi
+          fi
+          ./scripts/check.sh browser --shard=${{ matrix.shard }}
 
-  fresh-install:
-    name: Fresh clone (${{ matrix.install }})
+  fresh-install-direct:
+    name: Fresh clone (direct)
     needs: changes
     if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        install: [direct, docker]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set up uv and Python 3.12
-        if: matrix.install == 'direct'
-        uses: astral-sh/setup-uv@v10.4.2
+      - uses: ./.github/actions/setup
         with:
-          version: "0.13.15"
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: uv.lock
+          frontend: "true"
 
-      - name: Set up pnpm
-        if: matrix.install == 'direct'
-        uses: pnpm/action-setup@v6
-        with:
-          version: 12.29.0
-
-      - name: Set up Node
-        if: matrix.install == 'direct'
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - name: Direct install — dependencies and build
-        if: matrix.install == 'direct'
-        run: |
-          uv sync --locked --python 3.12
-          pnpm --dir frontend install --frozen-lockfile
-          pnpm --dir frontend build
+      - name: Direct install — build frontend
+        run: pnpm --dir frontend build
 
       - name: Direct install — migrate, start, sign in and load sample data
-        if: matrix.install == 'direct'
         run: |
           export CHAVANNI_DATA_DIR="$RUNNER_TEMP/chavanni-data"
           export CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/chavanni-config"
@@ -170,9 +178,9 @@ jobs:
           CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765 >"$RUNNER_TEMP/web.log" 2>&1 &
           WEB_PID=$!
           trap 'kill "$WEB_PID" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 300); do
             curl -sf http://localhost:8765/api/health >/dev/null && break
-            sleep 1
+            sleep 0.2
           done
           curl -sf http://localhost:8765/api/health >/dev/null
           python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
@@ -190,22 +198,29 @@ jobs:
           kill "$WEB_PID"
           wait "$WEB_PID" || true
 
+  fresh-install-docker:
+    name: Fresh clone (docker)
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
       - name: Set up Docker Buildx
-        if: matrix.install == 'docker'
         uses: docker/setup-buildx-action@v3
 
+      # PRs read the warm cache from main without spending ~70s uploading intermediate build layers.
       - name: Docker install — build image with cached layers
-        if: matrix.install == 'docker'
         uses: docker/build-push-action@v6
         with:
           context: .
           load: true
           tags: chavanni:local
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
 
       - name: Docker install — start, sign in and load sample data
-        if: matrix.install == 'docker'
         env:
           CHAVANNI_HOST_DATA_DIR: ${{ runner.temp }}/chavanni-data
           CHAVANNI_HOST_CONFIG_DIR: ${{ runner.temp }}/chavanni-config
@@ -235,11 +250,11 @@ jobs:
           }
           trap cleanup EXIT
           docker compose up -d --no-build web
-          for _ in $(seq 1 90); do
+          for _ in $(seq 1 450); do
             if curl -sf http://localhost:8765/api/health >/dev/null; then
               break
             fi
-            sleep 1
+            sleep 0.2
           done
           curl -sf http://localhost:8765/api/health >/dev/null
           SESSION="$(docker compose exec -T web chavanni auth create-session --id | tail -n 1)"
@@ -262,7 +277,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [changes, docs, static, python, browser, fresh-install]
+    needs: [changes, docs, static, python, browser, fresh-install-direct, fresh-install-docker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -273,8 +288,21 @@ jobs:
           jq 'map_values(.result)' <<<"$NEEDS"
           jq -e '
             .changes.outputs.full as $full
+            | .changes.outputs.docker as $docker
             | .changes.result == "success"
               and ($full == "true" or $full == "false")
-              and ((if $full == "true" then del(.changes, .docs) else {docs} end)
-                   | all(.[]; .result == "success"))
+              and ($docker == "true" or $docker == "false")
+              and (
+                if $full == "false" then
+                  $docker == "false"
+                  and .docs.result == "success"
+                  and ."fresh-install-docker".result == "skipped"
+                else
+                  .static.result == "success"
+                  and .python.result == "success"
+                  and .browser.result == "success"
+                  and ."fresh-install-direct".result == "success"
+                  and (if $docker == "true" then ."fresh-install-docker".result == "success" else ."fresh-install-docker".result == "skipped" end)
+                end
+              )
           ' <<<"$NEEDS" >/dev/null
