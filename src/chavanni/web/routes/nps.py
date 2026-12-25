@@ -261,7 +261,15 @@ def _replay_event_save(conn, save_key: str | None, save_fp: str | None):
     return reply
 
 
-def _commit_nps_write(conn, pan: str, save_key: str | None, save_fp: str | None, write_fn):
+def _commit_nps_write(
+    conn,
+    pan: str,
+    save_key: str | None,
+    save_fp: str | None,
+    write_fn,
+    *,
+    refresh_cfg=None,
+):
     now = datetime.now(UTC).isoformat()
     save_meta = with_save_meta({}, save_key, save_fp) if save_key else None
     try:
@@ -270,11 +278,14 @@ def _commit_nps_write(conn, pan: str, save_key: str | None, save_fp: str | None,
             if replay is not None:
                 return replay
             _ensure_pan(conn, pan, now)
-            return write_fn(now, save_meta)
+            result = write_fn(now, save_meta)
     except ShortfallRequiredError as exc:
         raise HTTPException(status_code=409, detail=exc.detail()) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if refresh_cfg is not None:
+        schedule_price_refresh_if_needed(refresh_cfg, conn)
+    return result
 
 
 @router.post("/api/nps/contributions", tags=["portfolio"])
@@ -303,7 +314,7 @@ def add_nps_contribution(body: NpsContributionRequest, request: Request, conn: D
         amount = check_event_decimal_bounds("amount", amount)
     except (ValueError, DecimalException) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    result = _commit_nps_write(
+    return _commit_nps_write(
         conn,
         pan,
         save_key,
@@ -328,9 +339,8 @@ def add_nps_contribution(body: NpsContributionRequest, request: Request, conn: D
             now=now,
             save_meta=save_meta,
         ),
+        refresh_cfg=cfg,
     )
-    schedule_price_refresh_if_needed(cfg, conn)
-    return result
 
 
 @router.post("/api/nps/scheme-changes", tags=["portfolio"])
@@ -354,7 +364,7 @@ def add_nps_scheme_change(body: NpsSchemeChangeRequest, request: Request, conn: 
         units_in = parse_event_decimal("units_in", in_text)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    result = _commit_nps_write(
+    return _commit_nps_write(
         conn,
         pan,
         save_key,
@@ -376,9 +386,8 @@ def add_nps_scheme_change(body: NpsSchemeChangeRequest, request: Request, conn: 
             confirm_shortfall=bool(body.confirm_shortfall),
             save_meta=save_meta,
         ),
+        refresh_cfg=cfg,
     )
-    schedule_price_refresh_if_needed(cfg, conn)
-    return result
 
 
 @router.post("/api/nps/charges", tags=["portfolio"])

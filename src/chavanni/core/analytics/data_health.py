@@ -11,6 +11,7 @@ All PANs, accounts, names and statements in tests are made up.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -1739,9 +1740,9 @@ def build_data_health(
             tax_person = _pan_id_for(ledger, target_pan) or _people_key(ledger, [target_pan])
             for fy in (current_fy, previous_fy):
                 report = realized_gains(ledger, fy, target_pan, replay=rep)
-                sale_rows = (
-                    *((row, True) for row in report.rows),
-                    *((row, False) for row in report.incomplete_rows),
+                sale_rows = itertools.chain(
+                    ((row, True) for row in report.rows),
+                    ((row, False) for row in report.incomplete_rows),
                 )
                 for row, is_realized in sale_rows:
                     inst = ledger.instruments.get(row.instrument_id)
