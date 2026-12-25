@@ -167,6 +167,10 @@ def test_share_broker_csv_layout_import_figures_undo_and_dedup(tmp_path: Path) -
         "stt",
         "transaction_id",
     ]
+    # A price per unit or share is still a price, not a second quantity.
+    for heading in ("Unit Price", "NAV per unit", "Purchase rate per share"):
+        renamed = plan_file(conn, BROKER_CSV.replace("Rate", heading).encode(), "broker.csv")
+        assert [c["field"] for c in renamed["columns"]] == [c["field"] for c in plan["columns"]]
     assert plan["questions"]["date_order"]["needed"] is False
     assert plan["questions"]["date_order"]["value"] == "dmy"
     # Both known type words are suggested.
